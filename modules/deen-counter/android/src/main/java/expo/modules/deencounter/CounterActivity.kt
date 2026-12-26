@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 
 // A full screen counter that stays above the lock screen: lock the phone, press power,
@@ -36,7 +37,7 @@ class CounterActivity : Activity() {
     else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
 
     title = text(22f, Color.WHITE)
-    circle = text(72f, Color.WHITE).apply {
+    circle = text(96f, Color.WHITE).apply {
       background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#135C45")) }
       setOnClickListener { CounterService.count(this@CounterActivity, 1); draw() }
     }
@@ -50,12 +51,31 @@ class CounterActivity : Activity() {
       setPadding(dp(32), dp(12), dp(32), dp(12))
       setOnClickListener { finish() }
     }
+    // This screen covers the lock screen's own clock, so it shows the time itself.
+    // TextClock follows the phone's 12 or 24 hour setting.
+    val clock = TextClock(this).apply {
+      textSize = 44f
+      setTextColor(Color.WHITE)
+      gravity = Gravity.CENTER
+    }
+    val date = TextClock(this).apply {
+      format12Hour = "EEE, d MMM"
+      format24Hour = "EEE, d MMM"
+      textSize = 15f
+      setTextColor(Color.parseColor("#B9D5C8"))
+      gravity = Gravity.CENTER
+    }
+    // As wide as the screen allows, and short enough to leave room on small screens.
+    val screen = resources.displayMetrics
+    val size = minOf((screen.widthPixels * 0.9f).toInt(), (screen.heightPixels * 0.48f).toInt())
     setContentView(LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER
       setBackgroundColor(Color.parseColor("#0B1F18"))
-      addView(title)
-      addView(circle, LinearLayout.LayoutParams(dp(260), dp(260)).apply { topMargin = dp(32); bottomMargin = dp(32) })
+      addView(clock)
+      addView(date)
+      addView(title, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(20) })
+      addView(circle, LinearLayout.LayoutParams(size, size).apply { topMargin = dp(20); bottomMargin = dp(20) })
       addView(minus)
       addView(close)
     })
