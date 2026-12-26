@@ -2,12 +2,45 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { db, Group, hasSession, rpc, sync } from '../api';
 import { useApp } from '../store';
-import { Card, Chip, Icon, T } from '../ui';
+import { Card, Chip, Icon, T, Tap } from '../ui';
 import { useAction } from './Groups';
 
 type State = { week: string; open: boolean; done: string; kahf: boolean };
 type Line = { group_id: string; name: string; points: number; kahf: number; place: number; is_mine: boolean };
 export const MEDAL = ['🥇', '🥈', '🥉'];
+
+const TITLE = ['champion', 'runnerUp', 'runnerUp2'] as const;
+
+// Bangladesh is always 6 hours ahead of UTC. Milliseconds until the next given weekday at 6 pm there.
+function until(weekday: number) {
+  const now = new Date(Date.now() + 6 * 3600000);
+  const at = new Date(now);
+  at.setUTCHours(18, 0, 0, 0);
+  at.setUTCDate(at.getUTCDate() + ((weekday - at.getUTCDay() + 7) % 7));
+  if (at <= now) at.setUTCDate(at.getUTCDate() + 7);
+  return at.getTime() - now.getTime();
+}
+
+function Countdown({ open }: { open: boolean }) {
+  const { c, t } = useApp();
+  const [, tick] = useState(0);
+  useEffect(() => { const timer = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(timer); }, []);
+  const s = Math.floor(until(open ? 5 : 4) / 1000);
+  const parts = [[Math.floor(s / 86400), 'tDay'], [Math.floor(s / 3600) % 24, 'tHour'], [Math.floor(s / 60) % 60, 'tMin'], [s % 60, 'tSec']] as const;
+  return (
+    <View style={{ gap: 6 }}>
+      <T w="black" color={open ? c.green : c.goldText}>{open ? `${t('tourneyOpen')} · ${t('endsIn')}` : t('startsIn')}</T>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {parts.map(([n, unit]) => (
+          <View key={unit} style={{ flex: 1, alignItems: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: c.goldSoft }}>
+            <T size={18} w="black" color={c.goldText}>{n}</T>
+            <T size={10} color={c.goldText}>{t(unit)}</T>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 // The weekly tournament between groups. The database decides when it is open and who has joined.
 export default function Tournament() {
@@ -15,6 +48,9 @@ export default function Tournament() {
   const { busy, error, run } = useAction();
   const [state, setState] = useState<State | null>(null);
   const [rows, setRows] = useState<Line[]>([]);
+  const [past, setPast] = useState<Line[]>([]);
+  // Closed until tapped, so only the countdown takes space.
+  const [shown, setShown] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [needSql, setNeedSql] = useState(false);
   const load = useCallback(() => run(async () => {
@@ -23,7 +59,8 @@ export default function Tournament() {
       await sync(data);
       const s = (await rpc<State[]>('tournament_state'))[0];
       setState(s);
-      setRows(await rpc<Line[]>('tournament_board', { p_week: s.open ? s.week : s.done }));
+      setRows(s.open ? await rpc<Line[]>('tournament_board', { p_week: s.week }) : []);
+      setPast(await rpc<Line[]>('tournament_board', { p_week: s.done }));
       setGroups((await rpc<Group[]>('my_groups')).filter(g => g.status === 'active'));
     } catch (e) {
       if (!/tournament_/.test((e as Error).message)) throw e;
@@ -34,17 +71,22 @@ export default function Tournament() {
   const act = (fn: string, args: Record<string, unknown>) => run(async () => { await sync(data); await rpc(fn, args); await load(); });
   const entered = (id: string) => rows.some(r => r.group_id === id);
   const open = !!state?.open;
+  const winners = past.filter(r => r.place <= 3 && Number(r.points) > 0);
+  const points = (r: Line) => <T size={17} w="black" color={c.green}>{Number(r.points).toLocaleString('en-US')}</T>;
 
   return (
     <Card style={{ borderColor: c.gold, borderWidth: 1.5 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Icon name="trophy" size={28} color={c.gold} />
-        <View style={{ flex: 1 }}>
-          <T size={18} w="black">{t('tourney')}</T>
-          <T size={12} color={c.muted}>{t('tourneyWhen')}</T>
+      <Tap label={t('tourney')} accessibilityState={{ expanded: shown }} onPress={() => setShown(!shown)} style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Icon name="trophy" size={28} color={c.gold} />
+          <T size={18} w="black" style={{ flex: 1 }}>{t('tourney')}</T>
+          <Icon name={shown ? 'chevron-up' : 'chevron-down'} color={c.muted} />
         </View>
-      </View>
-      <T w="black" color={open ? c.green : c.goldText}>{t(open ? 'tourneyOpen' : 'tourneyClosed')}</T>
+        <Countdown open={open} />
+      </Tap>
+      {!!error && !shown && <T w="bold" color={c.goldText}>{error}</T>}
+      {shown && <>
+      <T size={12} color={c.muted}>{t('tourneyWhen')}</T>
       {needSql && <T size={12} color={c.goldText}>{t('tourneyNeedSql')}</T>}
       {!db && <T size={12} color={c.goldText}>{t('testMode')}</T>}
       <T size={12} color={c.muted}>{t('tourneyRule')}</T>
@@ -65,15 +107,25 @@ export default function Tournament() {
         </>
       )}
 
-      {rows.length > 0 && <T w="black">{t(open ? 'ranking' : 'lastWinners')}</T>}
-      {(open ? rows : rows.filter(r => r.place <= 3 && Number(r.points) > 0)).map(r => (
+      {rows.length > 0 && <T w="black">{t('ranking')}</T>}
+      {rows.map(r => (
         <View key={r.group_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: r.is_mine ? c.soft : 'transparent' }}>
           <T size={18} w="black" style={{ width: 30 }}>{MEDAL[r.place - 1] ?? r.place}</T>
           <View style={{ flex: 1 }}><T w="bold">{r.name}</T>{Number(r.kahf) > 0 && <T size={11} color={c.muted}>{t('kahfCount')}: {r.kahf}</T>}</View>
-          <T size={17} w="black" color={c.green}>{Number(r.points).toLocaleString('en-US')}</T>
+          {points(r)}
+        </View>
+      ))}
+      <T w="black" color={c.goldText}>{t('lastChampions')}</T>
+      {!winners.length && <T size={12} color={c.muted}>{t('noWinners')}</T>}
+      {winners.map(r => (
+        <View key={r.group_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: c.goldSoft }}>
+          <T size={24} style={{ width: 34 }}>{MEDAL[r.place - 1]}</T>
+          <View style={{ flex: 1 }}><T w="black">{r.name}</T><T size={11} color={c.goldText}>{t(TITLE[r.place - 1])}</T></View>
+          {points(r)}
         </View>
       ))}
       {!!error && <T w="bold" color={c.goldText}>{error}</T>}
+      </>}
     </Card>
   );
 }

@@ -5,7 +5,7 @@ import { weekStart } from '../compete';
 import { dayKey, offset, useApp } from '../store';
 import { Card, Chip, Icon, Select, T, Tap } from '../ui';
 import { useField } from './Worship';
-import { FindCard, useFind } from './Find';
+import { FindGroups, useFind } from './Find';
 import { Badge } from '../inbox';
 
 const TYPES = ['family', 'friends', 'community'] as const;
@@ -31,7 +31,7 @@ export default function Groups() {
   const { busy, error, setError, run } = useAction();
   const [groups, setGroups] = useState<Group[]>([]);
   const [name, setName] = useState('');
-  const [type, setType] = useState<(typeof TYPES)[number]>('family');
+  const [type, setType] = useState<(typeof TYPES)[number]>('community');
   const [code, setCode] = useState('');
   // Family and friends groups ask the admin first unless the creator chooses otherwise.
   const [joining, setJoining] = useState<'open' | 'ask' | null>(null);
@@ -51,7 +51,6 @@ export default function Groups() {
   };
   const find = useFind(data.name, async () => { if (await hasSession()) setGroups(await rpc<Group[]>('my_groups')); });
   return (
-    <>
     <Card style={{ borderColor: c.gold, borderWidth: 1.5 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Icon name="account-group" size={28} color={c.gold} />
@@ -88,11 +87,10 @@ export default function Groups() {
             <Chip on label={t('joinGroup')} onPress={() => enter(() => rpc<string>('join_group', { p_code: code }))} />
           </>}
           <Chip label={t('cancel')} onPress={() => { setForm(''); setError(''); }} />
+          {form === 'join' && <FindGroups find={find} />}
         </View>
       )}
       {!!error && <T w="bold" color={c.goldText}>{error}</T>}
     </Card>
-    <FindCard find={find} />
-    </>
   );
 }

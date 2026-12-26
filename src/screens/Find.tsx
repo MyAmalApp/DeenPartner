@@ -39,12 +39,12 @@ export function useFind(name: string, onJoined: () => Promise<void>) {
   return { ready, query, setQuery, found, busy, error, act };
 }
 
-export function FindCard({ find }: { find: ReturnType<typeof useFind> }) {
+export function FindGroups({ find }: { find: ReturnType<typeof useFind> }) {
   const { c, t } = useApp();
   const field = useField();
   if (!db) return null;
   return (
-    <Card>
+    <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderColor: c.line }}>
       <T w="black">{t('findGroups')}</T>
       {find.ready === false ? <T size={12} color={c.muted}>{t('findNeedSql')}</T> : <>
         <TextInput {...field} value={find.query} onChangeText={find.setQuery} placeholder={t('searchGroups')} maxLength={40} />
@@ -66,7 +66,7 @@ export function FindCard({ find }: { find: ReturnType<typeof useFind> }) {
         {find.ready && !find.found.length && <T size={12} color={c.muted}>{t('noGroups')}</T>}
       </>}
       {!!find.error && <T w="bold" color={c.goldText}>{find.error}</T>}
-    </Card>
+    </View>
   );
 }
 
