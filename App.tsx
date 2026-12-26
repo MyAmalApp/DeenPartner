@@ -1,0 +1,128 @@
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
+import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
+import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
+import { Amiri_400Regular } from '@expo-google-fonts/amiri/400Regular';
+import { Group, joinRanking, sync } from './src/api';
+import Welcome from './src/screens/Welcome';
+import GroupRoom from './src/screens/GroupRoom';
+import { tr } from './src/i18n';
+import Home from './src/screens/Home';
+import WorshipScreen from './src/screens/Worship';
+import Planner from './src/screens/Planner';
+import Compete from './src/screens/Compete';
+import Leaderboard from './src/screens/Leaderboard';
+import { Deeds, Profile } from './src/screens/Other';
+import { useLockCounts } from './src/lockCounter';
+import { AppContext, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship } from './src/store';
+import { darkColors, light } from './src/theme';
+import { Icon, IconName, T, Tap } from './src/ui';
+
+const SCREENS = { home: Home, worship: WorshipScreen, planner: Planner, community: Compete, board: Leaderboard, profile: Profile, deeds: Deeds };
+const TABS: [Exclude<Tab, 'deeds'>, IconName, IconName][] = [
+  ['home', 'home-outline', 'home'], ['worship', 'moon-waning-crescent', 'moon-waning-crescent'], 
+  ['community', 'sword-cross', 'sword-cross'], ['board', 'trophy-outline', 'trophy'], ['profile', 'account-circle-outline', 'account-circle'],
+];
+
+function Shell({ tab }: { tab: Tab }) {
+  const { c, t, go, group, back } = useApp();
+  const inset = useSafeAreaInsets();
+  const Screen = SCREENS[tab], home = tab === 'home';
+  // An open group is its own space, with its own header and tabs.
+  if (group && tab === 'community') return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <StatusBar style="light" />
+      <GroupRoom key={group.id} />
+    </KeyboardAvoidingView>
+  );
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <StatusBar style={home || c.dark ? 'light' : 'dark'} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        {tab === 'board' ? <Screen /> : <ScrollView key={tab} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+          contentContainerStyle={[{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingBottom: 24 }, !home && { padding: 16, paddingTop: inset.top + 16 }]}>
+          {!home && (
+            <Tap label={t('back')} onPress={back} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, paddingRight: 14, marginBottom: 6 }}>
+              <Icon name="arrow-left" /><T w="bold" color={c.green}>{t('back')}</T>
+            </Tap>
+          )}
+          <Screen />
+        </ScrollView>}
+      </KeyboardAvoidingView>
+      <View style={{ flexDirection: 'row', backgroundColor: c.card, borderTopWidth: 1, borderColor: c.line, paddingTop: 8, paddingBottom: Math.max(8, inset.bottom) }}>
+        {TABS.map(([id, off, on]) => {
+          const sel = id === tab || (id === 'home' && (tab === 'deeds' || tab === 'planner'));
+          return (
+            <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: sel }} label={t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)} onPress={() => go(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
+              <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16, backgroundColor: sel ? c.soft : 'transparent' }}><Icon name={sel ? on : off} size={23} color={sel ? c.green : c.muted} /></View>
+              <T size={11} w={sel ? 'black' : 'med'} color={sel ? c.green : c.muted}>{t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)}</T>
+            </Tap>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export default function App() {
+  const store = useStore();
+  const [tab, setTab] = useState<Tab>('home');
+  const [group, openGroup] = useState<Group | null>(null);
+  const [section, setSection] = useState<Worship>('istighfar');
+  const [fontsReady, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold, Amiri_400Regular });
+  const { data, today } = store;
+  useLockCounts(!!data, store.update);
+  // Keep the ranking up to date in the background. Offline, it tries again next time.
+  const listing = data ? `${data.name}|${data.place?.country}|${data.place?.district}|${data.hidden?.join()}` : '';
+  const counted = JSON.stringify(data?.days[today] ?? {});
+  useEffect(() => {
+    if (!data?.place) return;
+    const timer = setTimeout(() => { joinRanking(data).then(() => sync(data, dayKey(offset(-7)))).catch(() => {}); }, 3000);
+    return () => clearTimeout(timer);
+  }, [listing, counted]);
+  // Where Back should go: inside a group first, then the screen you came from, then Home.
+  const history = useRef<Tab[]>([]);
+  const onBack = useRef<null | (() => boolean)>(null);
+  const [tick, setTick] = useState(0);
+  const go = (next: Tab, w?: Worship) => {
+    if (w) setSection(w);
+    if (next === 'home') history.current = [];
+    else if (next !== tab) history.current.push(tab);
+    setTab(next);
+  };
+  const back = () => {
+    if (onBack.current?.()) return;
+    if (group && tab === 'community') openGroup(null);
+    else setTab(history.current.pop() ?? 'home');
+  };
+  const latest = useRef(back);
+  latest.current = back;
+  const canBack = tab !== 'home';
+  // Android back button.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (!canBack) return false; latest.current(); return true; });
+    return () => sub.remove();
+  }, [canBack]);
+  // In a phone browser, keep one history entry so Back stays inside the app.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const pop = () => { latest.current(); setTick(n => n + 1); };
+    window.addEventListener('popstate', pop);
+    return () => window.removeEventListener('popstate', pop);
+  }, []);
+  useEffect(() => {
+    if (Platform.OS === 'web' && canBack && !window.history.state?.inApp) window.history.pushState({ inApp: true }, '');
+  }, [canBack, tab, group, tick]);
+  if (!data || (!fontsReady && !fontError)) return <View style={{ flex: 1, justifyContent: 'center', backgroundColor: light.bg }}><ActivityIndicator color={light.green} /></View>;
+  return (
+    <SafeAreaProvider>
+      <AppContext.Provider value={{ ...store, data, day: { ...emptyDay(), ...data.days[today] }, t: tr(data.lang), c: data.dark ? darkColors : light, go, section, group, openGroup, back, onBack }}>
+        {data.place ? <Shell tab={tab} /> : <Welcome />}
+      </AppContext.Provider>
+    </SafeAreaProvider>
+  );
+}

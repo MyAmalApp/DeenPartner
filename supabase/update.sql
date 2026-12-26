@@ -1,0 +1,738 @@
+-- DEENPARTNER SQL. SAFE: it erases no data. Paste all of it into Supabase > SQL Editor and press Run.
+-- It works whatever was run before (or nothing), and running it again does no harm.
+-- Supabase may warn about "destructive operations": only old functions are replaced.
+
+-- Old app functions are removed here and created again below. Tables and rows are not touched.
+do $$ declare f record; begin
+  for f in select oid::regprocedure as sig from pg_proc where pronamespace = 'public'::regnamespace and proname in
+    ('need_member','set_name','create_group','join_group','leave_group','my_groups','pending_members','decide_member','set_group_options','set_group_categories',
+     'group_versus','sync_activity','group_board','add_milestone','group_milestones','delete_account','set_public','leave_public','my_public','public_board','report_player')
+  loop execute 'drop function ' || f.sig || ' cascade'; end loop;
+end $$;
+
+-- Tables are closed to direct access. The app can only use the functions below.
+create table if not exists public.profiles (id uuid primary key references auth.users(id) on delete cascade, name text not null check (char_length(name) between 1 and 24));
+create table if not exists public.groups (id uuid primary key default gen_random_uuid(), name text not null check (char_length(name) between 2 and 40),
+  type text not null check (type in ('family','friends','community')), code text not null unique,
+  approval boolean not null default false, versus boolean not null default false, created_at timestamptz not null default now());
+create table if not exists public.members (group_id uuid references public.groups(id) on delete cascade, user_id uuid references public.profiles(id) on delete cascade,
+  role text not null default 'member' check (role in ('admin','member')), status text not null default 'active' check (status in ('active','pending')), joined_at timestamptz not null default clock_timestamp(), primary key (group_id, user_id));
+-- One row per person, day and category: syncing again replaces the number, so nothing is counted twice.
+create table if not exists public.activity (user_id uuid references public.profiles(id) on delete cascade, day date not null,
+  category text not null check (category in ('istighfar','durood','zikr')), count int not null check (count between 0 and 100000), primary key (user_id, day, category));
+create table if not exists public.milestones (id uuid primary key default gen_random_uuid(), group_id uuid not null references public.groups(id) on delete cascade,
+  title text not null check (char_length(title) between 2 and 60), category text not null check (category in ('istighfar','durood','zikr')),
+  target int not null check (target between 100 and 100000000), starts date not null, created_at timestamptz not null default now());
+
+alter table public.profiles enable row level security;
+alter table public.groups enable row level security;
+alter table public.members enable row level security;
+alter table public.activity enable row level security;
+alter table public.milestones enable row level security;
+
+create function public.need_member(p_group uuid) returns text language plpgsql security definer set search_path = public as $$
+declare r text; begin
+  select role into r from members where group_id = p_group and user_id = auth.uid() and status = 'active';
+  if r is null then raise exception 'You are not a member of this group'; end if;
+  return r;
+end $$;
+
+create function public.set_name(p_name text) returns void language sql security definer set search_path = public as $$
+  insert into profiles (id, name) values (auth.uid(), trim(p_name)) on conflict (id) do update set name = excluded.name
+$$;
+
+create function public.create_group(p_name text, p_type text) returns uuid language plpgsql security definer set search_path = public as $$
+declare g uuid; begin
+  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  insert into groups (name, type, code) values (trim(p_name), p_type, upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10))) returning id into g;
+  insert into members (group_id, user_id, role) values (g, auth.uid(), 'admin');
+  return g;
+end $$;
+
+create function public.join_group(p_code text) returns uuid language plpgsql security definer set search_path = public as $$
+declare g groups; begin
+  select * into g from groups where code = upper(trim(p_code)) for update;
+  if g.id is null then raise exception 'No group has that code'; end if;
+  if exists (select 1 from members where group_id = g.id and user_id = auth.uid()) then return g.id; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where group_id = g.id) >= (case when g.type = 'community' then 1000 else 100 end) then raise exception 'This group is full'; end if;
+  insert into members (group_id, user_id, status) values (g.id, auth.uid(), case when g.approval then 'pending' else 'active' end);
+  return g.id;
+end $$;
+
+create function public.leave_group(p_group uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from members where group_id = p_group and user_id = auth.uid();
+  if not found then raise exception 'You are not a member of this group'; end if;
+  if not exists (select 1 from members where group_id = p_group and status = 'active') then delete from groups where id = p_group;
+  elsif not exists (select 1 from members where group_id = p_group and role = 'admin') then
+    update members set role = 'admin' where group_id = p_group and user_id =
+      (select user_id from members where group_id = p_group and status = 'active' order by joined_at limit 1);
+  end if;
+end $$;
+
+create function public.my_groups() returns table (id uuid, name text, type text, code text, role text, status text, approval boolean, versus boolean, members bigint)
+language sql security definer set search_path = public as $$
+  select g.id, g.name, g.type, case when m.status = 'active' then g.code end, m.role, m.status, g.approval, g.versus,
+    (select count(*) from members x where x.group_id = g.id and x.status = 'active')
+  from members m join groups g on g.id = m.group_id where m.user_id = auth.uid() order by g.created_at
+$$;
+
+create function public.pending_members(p_group uuid) returns table (user_id uuid, name text) language plpgsql security definer set search_path = public as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  return query select m.user_id, p.name from members m join profiles p on p.id = m.user_id where m.group_id = p_group and m.status = 'pending' order by m.joined_at;
+end $$;
+
+-- Accept a request, or remove a member or request.
+create function public.decide_member(p_group uuid, p_user uuid, p_accept boolean) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  if p_user = auth.uid() then raise exception 'Use Leave group for yourself'; end if;
+  if p_accept then update members set status = 'active' where group_id = p_group and user_id = p_user;
+  else delete from members where group_id = p_group and user_id = p_user and role <> 'admin'; end if;
+end $$;
+
+create function public.set_group_options(p_group uuid, p_approval boolean, p_versus boolean) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  update groups set approval = p_approval, versus = p_versus where id = p_group;
+end $$;
+
+-- Only groups whose admin turned on contests are listed to other groups.
+create function public.group_versus(p_category text, p_from date) returns table (name text, total bigint, members bigint, is_mine boolean)
+language sql security definer set search_path = public as $$
+  select g.name, coalesce(sum(a.count), 0)::bigint, count(distinct m.user_id),
+    exists (select 1 from members x where x.group_id = g.id and x.user_id = auth.uid() and x.status = 'active')
+  from groups g join members m on m.group_id = g.id and m.status = 'active'
+  left join activity a on a.user_id = m.user_id and a.category = p_category and a.day >= p_from
+  where g.versus group by g.id order by 2 desc, 1 limit 50
+$$;
+
+create function public.sync_activity(p_rows jsonb) returns void language sql security definer set search_path = public as $$
+  insert into activity (user_id, day, category, count)
+  select auth.uid(), r.day, r.category, least(greatest(r.count, 0), 100000)
+  from jsonb_to_recordset(p_rows) as r(day date, category text, count int)
+  where r.day <= current_date + 1
+  on conflict (user_id, day, category) do update set count = excluded.count
+$$;
+
+create function public.group_board(p_group uuid, p_category text, p_from date) returns table (user_id uuid, name text, total bigint, is_me boolean, role text)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform need_member(p_group);
+  return query select m.user_id, p.name, coalesce(sum(a.count), 0)::bigint, m.user_id = auth.uid(), m.role
+  from members m join profiles p on p.id = m.user_id
+  left join activity a on a.user_id = m.user_id and a.category = p_category and a.day >= p_from
+  where m.group_id = p_group and m.status = 'active' group by m.user_id, p.name, m.role order by 3 desc, 2;
+end $$;
+
+create function public.add_milestone(p_group uuid, p_title text, p_category text, p_target int, p_starts date) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Only group admins can create milestones'; end if;
+  insert into milestones (group_id, title, category, target, starts) values (p_group, trim(p_title), p_category, p_target, p_starts);
+end $$;
+
+create function public.group_milestones(p_group uuid) returns table (title text, category text, target int, done bigint, mine bigint)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform need_member(p_group);
+  return query select ms.title, ms.category, ms.target, coalesce(sum(a.count), 0)::bigint,
+    coalesce(sum(a.count) filter (where a.user_id = auth.uid()), 0)::bigint
+  from milestones ms
+  left join members m on m.group_id = ms.group_id and m.status = 'active'
+  left join activity a on a.user_id = m.user_id and a.category = ms.category and a.day >= ms.starts
+  where ms.group_id = p_group group by ms.id order by ms.created_at desc;
+end $$;
+
+create function public.delete_account() returns void language plpgsql security definer set search_path = public as $$
+declare g uuid; begin
+  for g in select group_id from members where user_id = auth.uid() loop perform leave_group(g); end loop;
+  delete from auth.users where id = auth.uid();
+end $$;
+
+revoke execute on all functions in schema public from public, anon;
+grant execute on function public.set_name, public.create_group, public.join_group, public.leave_group, public.my_groups,
+  public.pending_members, public.decide_member, public.set_group_options, public.group_versus, public.sync_activity, public.group_board, public.add_milestone, public.group_milestones, public.delete_account to authenticated;
+
+-- Extra hardening: temporary objects are searched last inside these functions.
+alter function public.need_member set search_path = public, pg_temp;
+alter function public.set_name set search_path = public, pg_temp;
+alter function public.create_group set search_path = public, pg_temp;
+alter function public.join_group set search_path = public, pg_temp;
+alter function public.leave_group set search_path = public, pg_temp;
+alter function public.my_groups set search_path = public, pg_temp;
+alter function public.pending_members set search_path = public, pg_temp;
+alter function public.decide_member set search_path = public, pg_temp;
+alter function public.set_group_options set search_path = public, pg_temp;
+alter function public.group_versus set search_path = public, pg_temp;
+alter function public.sync_activity set search_path = public, pg_temp;
+alter function public.group_board set search_path = public, pg_temp;
+alter function public.add_milestone set search_path = public, pg_temp;
+alter function public.group_milestones set search_path = public, pg_temp;
+alter function public.delete_account set search_path = public, pg_temp;
+
+create table if not exists public.public_players (user_id uuid primary key references public.profiles(id) on delete cascade,
+  country text not null check (country ~ '^[A-Z]{2}$'), district text not null check (char_length(district) between 2 and 40), joined date not null default current_date);
+create table if not exists public.reports (reporter uuid references public.profiles(id) on delete cascade, target uuid references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(), primary key (reporter, target));
+alter table public.public_players enable row level security;
+alter table public.reports enable row level security;
+
+create function public.set_public(p_country text, p_district text) returns void language sql security definer set search_path = public, pg_temp as $$
+  insert into public_players (user_id, country, district) values (auth.uid(), upper(p_country), initcap(trim(p_district)))
+  on conflict (user_id) do update set country = excluded.country, district = excluded.district
+$$;
+
+create function public.leave_public() returns void language sql security definer set search_path = public, pg_temp as $$
+  delete from public_players where user_id = auth.uid()
+$$;
+
+create function public.my_public() returns table (country text, district text) language sql security definer set search_path = public, pg_temp as $$
+  select p.country, p.district from public_players p where p.user_id = auth.uid()
+$$;
+
+-- Top 50 plus your own row. Counts from the day you joined.
+-- A person reported by 5 different people is hidden from others.
+create function public.public_board(p_scope text, p_category text, p_from date)
+returns table (user_id uuid, name text, district text, total bigint, is_me boolean, place bigint)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  scores as (
+    select p.user_id, f.name, p.district, coalesce(sum(a.count), 0)::bigint as total
+    from public_players p join profiles f on f.id = p.user_id
+    left join activity a on a.user_id = p.user_id and a.category = p_category and a.day >= greatest(p_from, p.joined)
+    where (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))
+      and (p.user_id = auth.uid() or (select count(*) from reports r where r.target = p.user_id) < 5)
+    group by p.user_id, f.name, p.district),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s)
+  select r.user_id, r.name, r.district, r.total, r.user_id = auth.uid(), r.place from ranked r
+  where r.place <= 50 or r.user_id = auth.uid() order by r.place, r.name limit 60
+$$;
+
+create function public.report_player(p_user uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from public_players where user_id = auth.uid()) then raise exception 'Join the public board first'; end if;
+  if p_user <> auth.uid() then insert into reports (reporter, target) values (auth.uid(), p_user) on conflict do nothing; end if;
+end $$;
+
+revoke execute on function public.set_public, public.leave_public, public.my_public, public.public_board, public.report_player from public, anon;
+grant execute on function public.set_public, public.leave_public, public.my_public, public.public_board, public.report_player to authenticated;
+
+alter table public.activity drop constraint if exists activity_category_check;
+alter table public.milestones drop constraint if exists milestones_category_check;
+alter table public.milestones drop constraint if exists milestones_target_check;
+alter table public.milestones add constraint milestones_target_check check (target between 10 and 100000000);
+alter table public.groups drop constraint if exists groups_categories_check;
+alter table public.groups add column if not exists categories text[] not null default array['istighfar','durood','zikr','quran']
+  ;
+
+drop function if exists public.my_groups();
+create function public.my_groups() returns table (id uuid, name text, type text, code text, role text, status text, approval boolean, versus boolean, members bigint, categories text[])
+language sql security definer set search_path = public, pg_temp as $$
+  select g.id, g.name, g.type, case when m.status = 'active' then g.code end, m.role, m.status, g.approval, g.versus,
+    (select count(*) from members x where x.group_id = g.id and x.status = 'active'), g.categories
+  from members m join groups g on g.id = m.group_id where m.user_id = auth.uid() order by g.created_at
+$$;
+
+create function public.set_group_categories(p_group uuid, p_categories text[]) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  update groups set categories = p_categories where id = p_group;
+end $$;
+
+create or replace function public.group_versus(p_category text, p_from date) returns table (name text, total bigint, members bigint, is_mine boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  select g.name, coalesce(sum(a.count), 0)::bigint, count(distinct m.user_id),
+    exists (select 1 from members x where x.group_id = g.id and x.user_id = auth.uid() and x.status = 'active')
+  from groups g join members m on m.group_id = g.id and m.status = 'active'
+  left join activity a on a.user_id = m.user_id and a.category = p_category and a.day >= p_from
+  where g.versus and p_category = any(g.categories) group by g.id order by 2 desc, 1 limit 50
+$$;
+
+-- Public boards.
+create or replace function public.public_board(p_scope text, p_category text, p_from date)
+returns table (user_id uuid, name text, district text, total bigint, is_me boolean, place bigint)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  scores as (
+    select p.user_id, f.name, p.district, coalesce(sum(a.count), 0)::bigint as total
+    from public_players p join profiles f on f.id = p.user_id
+    left join activity a on a.user_id = p.user_id and a.category = p_category and a.day >= greatest(p_from, p.joined)
+    where (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))
+      and (p.user_id = auth.uid() or (select count(*) from reports r where r.target = p.user_id) < 5)
+    group by p.user_id, f.name, p.district),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s)
+  select r.user_id, r.name, r.district, r.total, r.user_id = auth.uid(), r.place from ranked r
+  where r.place <= 50 or r.user_id = auth.uid() order by r.place, r.name limit 60
+$$;
+
+revoke execute on function public.my_groups, public.set_group_categories from public, anon;
+grant execute on function public.my_groups, public.set_group_categories to authenticated;
+
+-- Flexible categories: a new daily count added to the app later needs no more SQL.
+alter table public.activity drop constraint if exists activity_category_check;
+alter table public.activity add constraint activity_category_check check (category ~ '^[a-z_]{2,24}$');
+alter table public.milestones drop constraint if exists milestones_category_check;
+alter table public.milestones add constraint milestones_category_check check (category ~ '^[a-z_]{2,24}$');
+alter table public.groups drop constraint if exists groups_categories_check;
+alter table public.groups add constraint groups_categories_check check (cardinality(categories) between 1 and 20);
+alter table public.groups alter column categories set default array['istighfar','durood','zikr','quran','ayahs'];
+
+-- Everything added since.
+alter table public.profiles add column if not exists hidden text[] not null default '{}' check (cardinality(hidden) <= 20);
+
+create or replace function public.set_hidden(p_categories text[]) returns void language sql security definer set search_path = public, pg_temp as $$
+  update profiles set hidden = coalesce(p_categories, '{}') where id = auth.uid()
+$$;
+
+-- Group codes can now be seen, so family and friends groups made earlier start asking the admin first.
+-- This happens only the first time this script runs; admins can change it back in Settings.
+do $$ begin
+  if to_regclass('public.group_history') is null then update public.groups set approval = true where type <> 'community'; end if;
+end $$;
+
+-- A group's own record: what each member counted while in the group. It stays when someone leaves,
+-- and goes when that person deletes their account or the group is deleted. Monthly rankings never erase it.
+create table if not exists public.group_history (
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  day date not null, category text not null, count int not null,
+  primary key (group_id, user_id, day, category));
+alter table public.group_history enable row level security;
+
+create or replace function public.keep_group_history() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into group_history (group_id, user_id, day, category, count)
+  select m.group_id, new.user_id, new.day, new.category, new.count from members m
+  where m.user_id = new.user_id and m.status = 'active' and new.day >= m.joined_at::date
+  on conflict (group_id, user_id, day, category) do update set count = excluded.count where group_history.count <> excluded.count;
+  return new;
+end $$;
+drop trigger if exists keep_group_history on public.activity;
+create trigger keep_group_history after insert or update on public.activity for each row execute function public.keep_group_history();
+insert into public.group_history (group_id, user_id, day, category, count)
+  select m.group_id, a.user_id, a.day, a.category, a.count from public.activity a
+  join public.members m on m.user_id = a.user_id and m.status = 'active' and a.day >= m.joined_at::date
+  on conflict do nothing;
+
+drop function if exists public.group_board(uuid, text, date);
+create function public.group_board(p_group uuid, p_category text, p_from date)
+returns table (user_id uuid, name text, total bigint, is_me boolean, role text, place bigint, hidden boolean, group_total bigint)
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform need_member(p_group);
+  return query
+  with s as (
+    select m.user_id as uid, p.name as nm, m.role as rl, p_category = any(p.hidden) as hid, coalesce(sum(a.count), 0)::bigint as tot
+    from members m join profiles p on p.id = m.user_id
+    left join activity a on a.user_id = m.user_id and a.category = p_category and a.day >= greatest(p_from, current_date - 31, m.joined_at::date)
+    where m.group_id = p_group and m.status = 'active' group by m.user_id, p.name, m.role, p.hidden)
+  select s.uid, s.nm, case when s.hid and s.uid <> auth.uid() then null else s.tot end, s.uid = auth.uid(), s.rl,
+    rank() over (order by s.tot desc), s.hid, (sum(s.tot) over ())::bigint
+  from s order by s.tot desc, s.nm;
+end $$;
+
+drop function if exists public.public_board(text, text, date);
+create function public.public_board(p_scope text, p_category text, p_from date)
+returns table (user_id uuid, name text, district text, total bigint, is_me boolean, place bigint, country text, hidden boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  scores as (
+    select p.user_id, f.name, p.district, p.country, p_category = any(f.hidden) as hid,
+      coalesce(sum(a.count), 0)::bigint as total
+    from public_players p join profiles f on f.id = p.user_id
+    left join activity a on a.user_id = p.user_id and a.category = p_category and a.day >= greatest(p_from, current_date - 31, p.joined)
+    where (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))
+      and (p.user_id = auth.uid() or (select count(*) from reports r where r.target = p.user_id) < 5)
+    group by p.user_id, f.name, p.district, p.country, f.hidden),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s)
+  select r.user_id, r.name, r.district, case when r.hid and r.user_id <> auth.uid() then null else r.total end,
+    r.user_id = auth.uid(), r.place, r.country, r.hid from ranked r
+  where r.place <= 50 or r.user_id = auth.uid() order by r.place, r.name limit 60
+$$;
+
+-- Every group and family is ranked. A group's place is its admin's district and country.
+drop function if exists public.group_ranking(boolean, text, text, date);
+create function public.group_ranking(p_family boolean, p_scope text, p_category text, p_from date)
+returns table (id uuid, name text, total bigint, members bigint, is_mine boolean, district text, country text, place bigint)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  listed as (
+    select g.id, g.name, p.district, p.country from groups g
+    left join lateral (select pp.district, pp.country from members m join public_players pp on pp.user_id = m.user_id
+      where m.group_id = g.id and m.role = 'admin' and m.status = 'active' order by m.joined_at limit 1) p on true
+    where (g.type = 'family') = p_family and p_category = any(g.categories)
+      and (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))),
+  scores as (
+    select l.id, l.name, l.district, l.country,
+      coalesce((select sum(h.count)
+        from group_history h where h.group_id = l.id and h.category = p_category and h.day >= greatest(p_from, current_date - 31)), 0)::bigint as total,
+      count(distinct m.user_id) as members, bool_or(p_category = any(f.hidden)) as hid,
+      exists (select 1 from members x where x.group_id = l.id and x.user_id = auth.uid() and x.status = 'active') as mine
+    from listed l join members m on m.group_id = l.id and m.status = 'active' join profiles f on f.id = m.user_id
+    group by l.id, l.name, l.district, l.country),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s)
+  -- A group of one would give away that person's hidden number.
+  select r.id, r.name, case when r.members = 1 and r.hid and not r.mine then null else r.total end, r.members, r.mine, r.district, r.country, r.place
+  from ranked r order by r.place, r.name limit 50
+$$;
+
+revoke execute on function public.set_hidden(text[]), public.group_board(uuid, text, date), public.public_board(text, text, date), public.group_ranking(boolean, text, text, date) from public, anon;
+grant execute on function public.set_hidden(text[]), public.group_board(uuid, text, date), public.public_board(text, text, date), public.group_ranking(boolean, text, text, date) to authenticated;
+
+-- Friends: send a request, accept or decline it, remove a friend.
+alter table public.profiles add column if not exists friend_code text unique;
+create table if not exists public.friendships (
+  requester uuid not null references public.profiles(id) on delete cascade,
+  addressee uuid not null references public.profiles(id) on delete cascade,
+  accepted boolean not null default false, created_at timestamptz not null default now(),
+  primary key (requester, addressee), check (requester <> addressee));
+create unique index if not exists friendships_pair on public.friendships (least(requester, addressee), greatest(requester, addressee));
+alter table public.friendships enable row level security;
+
+create or replace function public.my_friend_code() returns text language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update profiles set friend_code = upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)) where id = auth.uid() and friend_code is null;
+  return (select friend_code from profiles where id = auth.uid());
+end $$;
+
+create or replace function public.request_friend(p_user uuid) returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare n text; begin
+  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'Enter your name first'; end if;
+  if p_user = auth.uid() then raise exception 'That is your own code'; end if;
+  select name into n from profiles where id = p_user;
+  if n is null then raise exception 'No one found'; end if;
+  update friendships set accepted = true where requester = p_user and addressee = auth.uid();
+  if found then return n; end if;
+  if (select count(*) from friendships where requester = auth.uid() and not accepted) >= 100 then raise exception 'Too many requests are waiting'; end if;
+  insert into friendships (requester, addressee) values (auth.uid(), p_user) on conflict do nothing;
+  return n;
+end $$;
+
+create or replace function public.request_friend_code(p_code text) returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare u uuid; begin
+  select id into u from profiles where friend_code = upper(trim(p_code));
+  if u is null then raise exception 'No one has that code'; end if;
+  return request_friend(u);
+end $$;
+
+create or replace function public.answer_friend(p_user uuid, p_accept boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_accept then update friendships set accepted = true where requester = p_user and addressee = auth.uid();
+  else delete from friendships where requester = p_user and addressee = auth.uid() and not accepted; end if;
+end $$;
+
+create or replace function public.remove_friend(p_user uuid) returns void language sql security definer set search_path = public, pg_temp as $$
+  delete from friendships where (requester = auth.uid() and addressee = p_user) or (requester = p_user and addressee = auth.uid())
+$$;
+
+create or replace function public.my_friends() returns table (user_id uuid, name text, state text) language sql security definer set search_path = public, pg_temp as $$
+  select p.id, p.name, case when f.accepted then 'friend' when f.requester = auth.uid() then 'sent' else 'received' end
+  from friendships f join profiles p on p.id = case when f.requester = auth.uid() then f.addressee else f.requester end
+  where auth.uid() in (f.requester, f.addressee) order by f.created_at
+$$;
+
+create or replace function public.friend_board(p_category text, p_from date)
+returns table (user_id uuid, name text, total bigint, is_me boolean, place bigint, hidden boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with people as (
+    select auth.uid() as uid
+    union select case when f.requester = auth.uid() then f.addressee else f.requester end from friendships f
+      where f.accepted and auth.uid() in (f.requester, f.addressee)),
+  s as (
+    select p.id as uid, p.name as nm, p_category = any(p.hidden) as hid, coalesce(sum(a.count), 0)::bigint as tot
+    from people x join profiles p on p.id = x.uid
+    left join activity a on a.user_id = p.id and a.category = p_category and a.day >= greatest(p_from, current_date - 31)
+    group by p.id, p.name, p.hidden),
+  ranked as (select s.*, rank() over (order by s.tot desc) as pl from s)
+  select r.uid, r.nm, case when r.hid and r.uid <> auth.uid() then null else r.tot end, r.uid = auth.uid(), r.pl, r.hid
+  from ranked r order by r.pl, r.nm
+$$;
+
+revoke execute on function public.my_friend_code(), public.request_friend(uuid), public.request_friend_code(text), public.answer_friend(uuid, boolean), public.remove_friend(uuid), public.my_friends(), public.friend_board(text, date) from public, anon;
+grant execute on function public.my_friend_code(), public.request_friend(uuid), public.request_friend_code(text), public.answer_friend(uuid, boolean), public.remove_friend(uuid), public.my_friends(), public.friend_board(text, date) to authenticated;
+
+-- Finding groups, inviting friends, and removals that stay.
+-- Any group can be found and its code seen. "Who can join" decides whether the admin approves first.
+create table if not exists public.group_invites (
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  invited_by uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(), primary key (group_id, user_id));
+create table if not exists public.group_removed (
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade, primary key (group_id, user_id));
+alter table public.group_invites enable row level security;
+alter table public.group_removed enable row level security;
+
+-- With no search text this is the suggestion list: friends' groups first, then nearby, then biggest.
+drop function if exists public.search_groups(text);
+create function public.search_groups(p_query text)
+returns table (id uuid, name text, type text, code text, members bigint, friends bigint, district text, approval boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  mine as (select case when f.requester = auth.uid() then f.addressee else f.requester end as uid from friendships f
+    where f.accepted and auth.uid() in (f.requester, f.addressee))
+  select g.id, g.name, g.type, g.code,
+    (select count(*) from members m where m.group_id = g.id and m.status = 'active') as members,
+    (select count(*) from members m where m.group_id = g.id and m.status = 'active' and m.user_id in (select uid from mine)) as friends,
+    p.district, g.approval
+  from groups g
+  left join lateral (select pp.district, pp.country from members m join public_players pp on pp.user_id = m.user_id
+    where m.group_id = g.id and m.role = 'admin' and m.status = 'active' order by m.joined_at limit 1) p on true
+  where exists (select 1 from profiles where profiles.id = auth.uid())
+    and (trim(p_query) = '' or position(lower(trim(p_query)) in lower(g.name)) > 0)
+    and not exists (select 1 from members m where m.group_id = g.id and m.user_id = auth.uid())
+    and not exists (select 1 from group_removed r where r.group_id = g.id and r.user_id = auth.uid())
+  order by friends desc,
+    coalesce(p.country = (select country from me) and p.district = (select district from me), false) desc,
+    coalesce(p.country = (select country from me), false) desc, members desc, g.name
+  limit 20
+$$;
+
+create or replace function public.join_group(p_code text) returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
+declare g groups; begin
+  select * into g from groups where code = upper(trim(p_code)) for update;
+  if g.id is null then raise exception 'No group has that code'; end if;
+  if exists (select 1 from members where group_id = g.id and user_id = auth.uid()) then return g.id; end if;
+  if exists (select 1 from group_removed where group_id = g.id and user_id = auth.uid()) then raise exception 'The admin removed you from this group'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where group_id = g.id) >= 50 then raise exception 'This group is full'; end if;
+  insert into members (group_id, user_id, status) values (g.id, auth.uid(), case when g.approval then 'pending' else 'active' end);
+  delete from group_invites where group_id = g.id and user_id = auth.uid();
+  return g.id;
+end $$;
+
+-- Any member can invite a friend. Only the admin can bring back someone who was removed.
+create or replace function public.invite_friend(p_group uuid, p_user uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare r text; begin
+  r := need_member(p_group);
+  if not exists (select 1 from friendships f where f.accepted
+    and ((f.requester = auth.uid() and f.addressee = p_user) or (f.requester = p_user and f.addressee = auth.uid()))) then raise exception 'You can invite friends only'; end if;
+  if exists (select 1 from members where group_id = p_group and user_id = p_user) then raise exception 'Already in this group'; end if;
+  if r = 'admin' then delete from group_removed where group_id = p_group and user_id = p_user;
+  elsif exists (select 1 from group_removed where group_id = p_group and user_id = p_user) then raise exception 'Only the admin can invite this person again'; end if;
+  insert into group_invites (group_id, user_id, invited_by) values (p_group, p_user, auth.uid())
+    on conflict (group_id, user_id) do update set invited_by = excluded.invited_by where r = 'admin';
+end $$;
+
+create or replace function public.my_invites() returns table (group_id uuid, name text, type text, by_name text)
+language sql security definer set search_path = public, pg_temp as $$
+  select g.id, g.name, g.type, p.name from group_invites i join groups g on g.id = i.group_id join profiles p on p.id = i.invited_by
+  where i.user_id = auth.uid()
+    and exists (select 1 from members m where m.group_id = i.group_id and m.user_id = i.invited_by and m.status = 'active')
+  order by i.created_at
+$$;
+
+create or replace function public.answer_invite(p_group uuid, p_accept boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare g groups; who uuid; boss boolean; begin
+  select * into g from groups where id = p_group for update;
+  select invited_by into who from group_invites where group_id = p_group and user_id = auth.uid();
+  delete from group_invites where group_id = p_group and user_id = auth.uid();
+  if not p_accept then return; end if;
+  if who is null or not exists (select 1 from members where group_id = p_group and user_id = who and status = 'active')
+    or exists (select 1 from group_removed where group_id = p_group and user_id = auth.uid()) then raise exception 'This invite is no longer valid'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where group_id = p_group) >= 50 then raise exception 'This group is full'; end if;
+  boss := exists (select 1 from members where group_id = p_group and user_id = who and role = 'admin');
+  insert into members (group_id, user_id, status) values (p_group, auth.uid(), case when g.approval and not boss then 'pending' else 'active' end)
+    on conflict do nothing;
+end $$;
+
+-- Accept a request, or remove a member or request. A removed member cannot rejoin with the code.
+create or replace function public.decide_member(p_group uuid, p_user uuid, p_accept boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  if p_user = auth.uid() then raise exception 'Use Leave group for yourself'; end if;
+  if p_accept then update members set status = 'active' where group_id = p_group and user_id = p_user;
+  else
+    insert into group_removed (group_id, user_id) select group_id, user_id from members
+      where group_id = p_group and user_id = p_user and role <> 'admin' and status = 'active' on conflict do nothing;
+    delete from members where group_id = p_group and user_id = p_user and role <> 'admin';
+  end if;
+end $$;
+
+revoke execute on function public.search_groups(text), public.join_group(text), public.invite_friend(uuid, uuid), public.my_invites(), public.answer_invite(uuid, boolean), public.decide_member(uuid, uuid, boolean) from public, anon;
+grant execute on function public.search_groups(text), public.join_group(text), public.invite_friend(uuid, uuid), public.my_invites(), public.answer_invite(uuid, boolean), public.decide_member(uuid, uuid, boolean) to authenticated;
+
+-- One group's record, for anyone who taps it in a ranking: totals only, never member names or the code.
+-- A person, or a group's admin, can hide the best-month record from others, and show it again, at any time.
+alter table public.profiles add column if not exists show_record boolean not null default true;
+alter table public.groups add column if not exists show_record boolean not null default true;
+create or replace function public.set_record_shown(p_show boolean) returns void language sql security definer set search_path = public, pg_temp as $$
+  update profiles set show_record = p_show where id = auth.uid()
+$$;
+create or replace function public.set_group_record_shown(p_group uuid, p_show boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  update groups set show_record = p_show where id = p_group;
+end $$;
+revoke execute on function public.set_record_shown(boolean), public.set_group_record_shown(uuid, boolean) from public, anon;
+grant execute on function public.set_record_shown(boolean), public.set_group_record_shown(uuid, boolean) to authenticated;
+
+drop function if exists public.group_record(uuid, date);
+create function public.group_record(p_group uuid, p_month date)
+returns table (name text, members bigint, since date, category text, this_month bigint, best bigint, best_month date, total bigint, code text, approval boolean, joined boolean, shown boolean, admin boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with g as (select * from groups where id = p_group and exists (select 1 from profiles where profiles.id = auth.uid())),
+  crowd as (select count(*) as n from members where group_id = p_group and status = 'active'),
+  monthly as (
+    select h.category, date_trunc('month', h.day)::date as month,
+      sum(h.count)::bigint as total
+    from group_history h where h.group_id = p_group group by 1, 2),
+  lines as (
+    select c.category, c.ord,
+      (select n from crowd) = 1 and exists (select 1 from members m join profiles f on f.id = m.user_id
+        where m.group_id = p_group and m.status = 'active' and c.category = any(f.hidden))
+        and not exists (select 1 from members x where x.group_id = p_group and x.user_id = auth.uid()) as secret,
+      not g.show_record and not exists (select 1 from members x where x.group_id = p_group and x.user_id = auth.uid() and x.status = 'active') as closed
+    from g, unnest(g.categories) with ordinality as c(category, ord))
+  select g.name, (select n from crowd), g.created_at::date, l.category,
+    case when l.secret then null else coalesce((select m.total from monthly m where m.category = l.category and m.month = date_trunc('month', now() at time zone 'Asia/Dhaka')::date), 0) end,
+    case when l.secret or l.closed then null else coalesce((select max(m.total) from monthly m where m.category = l.category), 0) end,
+    case when l.secret or l.closed then null else (select m.month from monthly m where m.category = l.category and m.total > 0 order by m.total desc, m.month desc limit 1) end,
+    case when l.secret or l.closed then null else coalesce((select sum(m.total) from monthly m where m.category = l.category), 0)::bigint end,
+    g.code, g.approval, exists (select 1 from members x where x.group_id = g.id and x.user_id = auth.uid()),
+    g.show_record, exists (select 1 from members x where x.group_id = g.id and x.user_id = auth.uid() and x.role = 'admin')
+  from g, lines l order by l.ord
+$$;
+revoke execute on function public.group_record(uuid, date), public.keep_group_history() from public, anon;
+grant execute on function public.group_record(uuid, date) to authenticated;
+
+-- One person's record. This month and the best month are shown to others; the lifetime total only to that person.
+drop function if exists public.person_record(uuid, date);
+create function public.person_record(p_user uuid, p_month date)
+returns table (name text, category text, this_month bigint, best bigint, best_month date, total bigint, shown boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with who as (select f.id, f.name, f.hidden, f.show_record, coalesce(p.joined, current_date) as joined from profiles f
+    left join public_players p on p.user_id = f.id
+    where f.id = p_user and exists (select 1 from profiles where profiles.id = auth.uid())),
+  capped as (
+    select a.category, a.day, a.count as n
+    from activity a where a.user_id = p_user),
+  monthly as (
+    select c.category, date_trunc('month', c.day)::date as month, sum(c.n)::bigint as total
+    from capped c, who w where c.day >= w.joined or w.id = auth.uid() group by 1, 2),
+  cats as (select c.category, c.ord from unnest(array['istighfar','durood','zikr','quran','ayahs']) with ordinality as c(category, ord))
+  select w.name, c.category,
+    case when w.id <> auth.uid() and c.category = any(w.hidden) then null else coalesce((select m.total from monthly m where m.category = c.category and m.month = case when w.id = auth.uid() then date_trunc('month', p_month)::date else date_trunc('month', now() at time zone 'Asia/Dhaka')::date end), 0) end,
+    case when w.id <> auth.uid() and (c.category = any(w.hidden) or not w.show_record) then null else coalesce((select max(m.total) from monthly m where m.category = c.category), 0) end,
+    case when w.id <> auth.uid() and (c.category = any(w.hidden) or not w.show_record) then null else (select m.month from monthly m where m.category = c.category and m.total > 0 order by m.total desc, m.month desc limit 1) end,
+    case when w.id = auth.uid() then coalesce((select sum(x.n) from capped x where x.category = c.category), 0)::bigint end,
+    w.show_record
+  from who w, cats c order by c.ord
+$$;
+revoke execute on function public.person_record(uuid, date) from public, anon;
+grant execute on function public.person_record(uuid, date) to authenticated;
+
+-- Friday tournament, for groups only: Thursday 6 pm to Friday 6 pm, Bangladesh time.
+create table if not exists public.tournament_entries (
+  week date not null, group_id uuid not null references public.groups(id) on delete cascade,
+  joined_at timestamptz not null default now(), primary key (week, group_id));
+-- Only what is counted while the tournament is open and after the group joined.
+create table if not exists public.tournament_scores (
+  week date not null, group_id uuid not null, user_id uuid not null references public.profiles(id) on delete cascade,
+  category text not null, count int not null, primary key (week, group_id, user_id, category),
+  foreign key (week, group_id) references public.tournament_entries(week, group_id) on delete cascade);
+alter table public.tournament_entries enable row level security;
+alter table public.tournament_scores enable row level security;
+
+create or replace function public.tournament_clock() returns timestamp language sql stable set search_path = public, pg_temp as $$
+  select now() at time zone 'Asia/Dhaka'
+$$;
+-- The Friday of the tournament that is running or comes next, and whether it is open now.
+create or replace function public.tournament_window() returns table (week date, open boolean, done date)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with c as (select tournament_clock() as t),
+  f as (select t, t::date + ((5 - extract(dow from t)::int + 7) % 7) as fri from c),
+  w as (select t, case when t >= fri + time '18:00' then fri + 7 else fri end as week from f)
+  select w.week, w.t >= (w.week - 1) + time '18:00', w.week - 7 from w
+$$;
+
+create or replace function public.keep_tournament_score() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare w date; live boolean; d int; begin
+  select t.week, t.open into w, live from tournament_window() t;
+  if not live or new.day < w - 1 or new.day > w or new.category not in ('istighfar','durood','zikr') then return new; end if;
+  d := new.count - (case when tg_op = 'UPDATE' then old.count else 0 end);
+  if d = 0 then return new; end if;
+  insert into tournament_scores as s (week, group_id, user_id, category, count)
+  select w, e.group_id, new.user_id, new.category, d from tournament_entries e
+    join members m on m.group_id = e.group_id and m.user_id = new.user_id and m.status = 'active' where e.week = w
+  on conflict (week, group_id, user_id, category) do update set count = s.count + excluded.count;
+  return new;
+end $$;
+drop trigger if exists keep_tournament_score on public.activity;
+create trigger keep_tournament_score after insert or update on public.activity for each row execute function public.keep_tournament_score();
+
+create or replace function public.tournament_state()
+returns table (week date, open boolean, done date, kahf boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  select t.week, t.open, t.done,
+    exists (select 1 from tournament_scores s where s.week = t.week and s.user_id = auth.uid() and s.category = 'kahf' and s.count > 0)
+  from tournament_window() t
+$$;
+
+create or replace function public.join_tournament(p_group uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare w date; live boolean; begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  select t.week, t.open into w, live from tournament_window() t;
+  if not live then raise exception 'The tournament opens Thursday at 6 pm'; end if;
+  insert into tournament_entries (week, group_id) values (w, p_group) on conflict do nothing;
+end $$;
+
+-- "I recited Surah Al-Kahf", for every group of yours that joined.
+create or replace function public.set_kahf(p_done boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare w date; live boolean; begin
+  select t.week, t.open into w, live from tournament_window() t;
+  if not live then raise exception 'The tournament opens Thursday at 6 pm'; end if;
+  insert into tournament_scores (week, group_id, user_id, category, count)
+  select w, e.group_id, auth.uid(), 'kahf', case when p_done then 1 else 0 end from tournament_entries e
+    join members m on m.group_id = e.group_id and m.user_id = auth.uid() and m.status = 'active' where e.week = w
+  on conflict (week, group_id, user_id, category) do update set count = excluded.count;
+  if not found then raise exception 'None of your groups has joined yet'; end if;
+end $$;
+
+-- Points: 1 for each istighfar, durood or zikr (no limit), 100 for each member who recited Al-Kahf.
+create or replace function public.tournament_places(p_week date)
+returns table (group_id uuid, points bigint, kahf bigint, place bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with p as (
+    select e.group_id as gid,
+      coalesce(sum(case when s.category = 'kahf' then least(s.count, 1) * 100 else greatest(s.count, 0) end), 0)::bigint as pts,
+      count(*) filter (where s.category = 'kahf' and s.count > 0) as k
+    from tournament_entries e left join tournament_scores s on s.week = e.week and s.group_id = e.group_id
+    where e.week = p_week group by e.group_id)
+  select gid, pts, k, rank() over (order by pts desc) from p
+$$;
+
+create or replace function public.tournament_board(p_week date)
+returns table (group_id uuid, name text, points bigint, kahf bigint, place bigint, is_mine boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with r as (
+    select p.group_id, g.name, p.points, p.kahf, p.place,
+      exists (select 1 from members m where m.group_id = p.group_id and m.user_id = auth.uid() and m.status = 'active') as mine
+    from tournament_places(p_week) p join groups g on g.id = p.group_id)
+  select * from r where r.place <= 20 or r.mine order by r.place, r.name limit 60
+$$;
+
+-- A group's 1st, 2nd and 3rd places in finished tournaments.
+create or replace function public.tournament_badges(p_group uuid) returns table (week date, place bigint)
+language sql security definer set search_path = public, pg_temp as $$
+  select e.week, p.place from tournament_entries e cross join lateral tournament_places(e.week) p, tournament_window() t
+  where e.group_id = p_group and p.group_id = e.group_id and e.week <= t.done and p.place <= 3 and p.points > 0
+  order by e.week desc
+$$;
+
+revoke execute on function public.tournament_clock(), public.tournament_window(), public.keep_tournament_score(), public.tournament_places(date) from public, anon, authenticated;
+revoke execute on function public.tournament_state(), public.join_tournament(uuid), public.set_kahf(boolean), public.tournament_board(date), public.tournament_badges(uuid) from public, anon;
+grant execute on function public.tournament_state(), public.join_tournament(uuid), public.set_kahf(boolean), public.tournament_board(date), public.tournament_badges(uuid) to authenticated;

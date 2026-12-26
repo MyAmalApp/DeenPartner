@@ -1,0 +1,4 @@
+export const light = { dark: false, bg: '#F4F6F1', card: '#FFFFFF', text: '#13271F', muted: '#66776F', line: '#E3E9E2', green: '#135C45', soft: '#E7F1EB', gold: '#B58A2E', goldSoft: '#F6EFDD', goldText: '#72541A', hero: ['#0A2E23', '#14533E', '#1F6E52'] as const, onGreen: '#FFFFFF' };
+export type Colors = Omit<typeof light, 'dark' | 'hero'> & { dark: boolean; hero: readonly [string, string, string] };
+export const darkColors: Colors = { dark: true, bg: '#0B1713', card: '#12231D', text: '#ECF3EE', muted: '#93A89E', line: '#213A30', green: '#63C29E', soft: '#1B342A', gold: '#D9B45C', goldSoft: '#2A2615', goldText: '#E7CD8B', hero: ['#07201A', '#0E3A2C', '#16503C'], onGreen: '#06231A' };
+export const F = { med: 'Manrope_500Medium', bold: 'Manrope_700Bold', black: 'Manrope_800ExtraBold', ar: 'Amiri_400Regular' };

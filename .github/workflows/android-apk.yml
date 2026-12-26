@@ -1,0 +1,46 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The project address and publishable key are public by design (the web app carries them too).
+      # Never put a secret or service_role key here.
+      EXPO_PUBLIC_SUPABASE_URL: https://ymuwlwdakaznjqocwbwt.supabase.co
+      EXPO_PUBLIC_SUPABASE_KEY: sb_publishable_Mjh2jHbHbrxxNNZC22HD9g_9x1IFXHp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+      - name: Name the file
+        run: cp android/app/build/outputs/apk/release/app-release.apk DeenPartner.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeenPartner-apk
+          path: DeenPartner.apk
+      # A release gives a direct download link that works on a phone.
+      - name: Publish test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "test-${{ github.run_number }}" DeenPartner.apk --title "Test build ${{ github.run_number }}" --notes "Test version for Android phones." --prerelease

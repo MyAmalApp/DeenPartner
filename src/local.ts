@@ -1,0 +1,65 @@
+// Test mode: the same calls as the database, kept on this phone. Only you are a member, and no data is invented.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+type Goal = { title: string; category: string; target: number; starts: string };
+type LocalGroup = { id: string; name: string; type: string; approval: boolean; versus: boolean; categories?: string[]; goals: Goal[] };
+type Activity = { day: string; category: string; count: number };
+type State = { name: string; groups: LocalGroup[]; rows: Activity[]; place?: { country: string; district: string; joined: string }; hideRecord?: boolean; tour?: { entered: string[]; kahf: boolean; base: number } };
+const KEY = 'amalora.testGroups';
+
+export async function localRpc(fn: string, a: Record<string, any>): Promise<unknown> {
+  const s: State = JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{"name":"","groups":[],"rows":[]}');
+  const sum = (category: string, from: string) => s.rows.filter(r => r.category === category && r.day >= from).reduce((n, r) => n + r.count, 0);
+  const group = s.groups.find(g => g.id === a.p_group);
+  let out: unknown = null;
+  if (fn === 'set_name') s.name = a.p_name;
+  else if (fn === 'sync_activity') s.rows = a.p_rows;
+  else if (fn === 'create_group') {
+    if (String(a.p_name).trim().length < 2) throw new Error('Enter a group name');
+    const id = `local-${Date.now()}`;
+    s.groups.push({ id, name: a.p_name.trim(), type: a.p_type, approval: false, versus: false, goals: [] });
+    out = id;
+  } else if (fn === 'join_group') throw new Error('Joining with a code works after the database is connected');
+  else if (fn === 'my_groups') out = s.groups.map(g => ({ ...g, categories: g.categories ?? ['istighfar', 'durood', 'zikr', 'quran', 'ayahs'], code: '', role: 'admin', status: 'active', members: 1 }));
+  else if (fn === 'group_board') out = [{ user_id: 'me', name: s.name, total: sum(a.p_category, a.p_from), is_me: true, role: 'admin' }];
+  else if (fn === 'pending_members' || fn === 'search_groups' || fn === 'my_invites') out = [];
+  else if (fn === 'group_versus') out = s.groups.filter(g => g.versus && (g.categories?.includes(a.p_category) ?? true)).map(g => ({ name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true }));
+  else if (fn === 'group_ranking') out = s.groups.filter(g => (g.type === 'family') === a.p_family && (g.categories?.includes(a.p_category) ?? true) && (a.p_scope === 'world' || s.place))
+    .map(g => ({ id: g.id, name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true, district: s.place?.district, country: s.place?.country }));
+  else if (fn === 'group_record') {
+    const of = s.groups.find(g => g.id === a.p_group);
+    out = of ? (of.categories ?? ['istighfar', 'durood', 'zikr', 'quran', 'ayahs']).map(category => {
+      const total = sum(category, '2000-01-01'), month = sum(category, a.p_month);
+      return { name: of.name, code: '', approval: false, joined: true, admin: true, shown: !(of as { hideRecord?: boolean }).hideRecord, members: 1, since: null, category, this_month: month, best: month, best_month: month ? a.p_month : null, total };
+    }) : [];
+  }
+  else if (fn === 'set_record_shown') s.hideRecord = !a.p_show;
+  else if (fn === 'set_group_record_shown') Object.assign(group ?? {}, { hideRecord: !a.p_show });
+  else if (fn === 'tournament_state') out = [{ week: 'test', open: true, done: 'test', kahf: !!s.tour?.kahf }];
+  else if (fn === 'join_tournament') s.tour = { entered: [...(s.tour?.entered ?? []), a.p_group], kahf: !!s.tour?.kahf, base: s.tour?.base ?? ['istighfar', 'durood', 'zikr'].reduce((n, x) => n + sum(x, '2000-01-01'), 0) };
+  else if (fn === 'set_kahf') { if (s.tour) s.tour.kahf = a.p_done; }
+  else if (fn === 'tournament_board') out = s.groups.filter(g => s.tour?.entered.includes(g.id)).map(g => ({ group_id: g.id, name: g.name, place: 1, is_mine: true, kahf: s.tour!.kahf ? 1 : 0,
+    points: Math.max(0, ['istighfar', 'durood', 'zikr'].reduce((n, x) => n + sum(x, '2000-01-01'), 0) - s.tour!.base) + (s.tour!.kahf ? 100 : 0) }));
+  else if (fn === 'tournament_badges') out = [];
+  else if (fn === 'person_record') out = ['istighfar', 'durood', 'zikr', 'quran', 'ayahs'].map(category => {
+    const month = sum(category, a.p_month);
+    return { name: s.name, category, this_month: month, best: month, best_month: month ? a.p_month : null, total: sum(category, '2000-01-01'), shown: !s.hideRecord };
+  });
+  else if (fn === 'group_milestones') out = (group?.goals ?? []).map(g => ({ ...g, done: sum(g.category, g.starts), mine: sum(g.category, g.starts) })).reverse();
+  else if (fn === 'add_milestone') {
+    if (String(a.p_title).trim().length < 2) throw new Error('Enter a milestone name');
+    group?.goals.push({ title: a.p_title.trim(), category: a.p_category, target: a.p_target, starts: a.p_starts });
+  } else if (fn === 'set_group_options') Object.assign(group ?? {}, { approval: a.p_approval, versus: a.p_versus });
+  else if (fn === 'set_group_categories') Object.assign(group ?? {}, { categories: a.p_categories });
+  else if (fn === 'leave_group') s.groups = s.groups.filter(g => g.id !== a.p_group);
+  else if (fn === 'set_public') { const n = new Date(); s.place = { country: a.p_country, district: a.p_district, joined: s.place?.joined ?? `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}` }; }
+  else if (fn === 'leave_public') delete s.place;
+  else if (fn === 'my_public') out = s.place ? [s.place] : [];
+  else if (fn === 'public_board') {
+    const since = s.place && s.place.joined > a.p_from ? s.place.joined : a.p_from;
+    const total = s.rows.filter(r => r.category === a.p_category && r.day >= since).reduce((n, r) => n + r.count, 0);
+    out = s.place ? [{ user_id: 'me', name: s.name, district: s.place.district, total, is_me: true, place: 1 }] : [];
+  }
+  await AsyncStorage.setItem(KEY, JSON.stringify(s));
+  return out;
+}

@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <application>
+    <activity
+      android:name="expo.modules.deencounter.CounterActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:launchMode="singleInstance"
+      android:showWhenLocked="true"
+      android:theme="@android:style/Theme.Black.NoTitleBar" />
+    <service
+      android:name="expo.modules.deencounter.CounterService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="A tasbih counter the user turns on, counted from the lock screen." />
+    </service>
+  </application>
+</manifest>
