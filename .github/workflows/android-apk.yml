@@ -30,9 +30,14 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx expo prebuild --platform android --no-install
+      # Some phone installers are picky: sign with the older scheme too, and compress native code.
+      - name: Make the package compatible with more phones
+        run: |
+          sed -i '/signingConfigs {/,/debug {/ s/debug {/debug {\n            enableV1Signing true\n            enableV2Signing true/' android/app/build.gradle
+          grep -A8 'signingConfigs {' android/app/build.gradle
       - name: Build
         working-directory: android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a -Pexpo.useLegacyPackaging=true
       - name: Name the file
         run: cp android/app/build/outputs/apk/release/app-release.apk DeenPartner.apk
       - uses: actions/upload-artifact@v4
