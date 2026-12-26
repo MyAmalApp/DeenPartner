@@ -18,6 +18,7 @@ import Compete from './src/screens/Compete';
 import Leaderboard from './src/screens/Leaderboard';
 import { Deeds, Profile } from './src/screens/Other';
 import { useLockCounts } from './src/lockCounter';
+import { Badge, useInbox } from './src/inbox';
 import { AppContext, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship } from './src/store';
 import { darkColors, light } from './src/theme';
 import { Icon, IconName, T, Tap } from './src/ui';
@@ -29,7 +30,7 @@ const TABS: [Exclude<Tab, 'deeds'>, IconName, IconName][] = [
 ];
 
 function Shell({ tab }: { tab: Tab }) {
-  const { c, t, go, group, back } = useApp();
+  const { c, t, go, group, back, inbox } = useApp();
   const inset = useSafeAreaInsets();
   const Screen = SCREENS[tab], home = tab === 'home';
   // An open group is its own space, with its own header and tabs.
@@ -43,15 +44,19 @@ function Shell({ tab }: { tab: Tab }) {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={home || c.dark ? 'light' : 'dark'} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        {tab === 'board' ? <Screen /> : <ScrollView key={tab} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-          contentContainerStyle={[{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingBottom: 24 }, !home && { padding: 16, paddingTop: inset.top + 16 }]}>
+        {tab === 'board' ? <Screen /> : <View style={{ flex: 1, paddingTop: home ? 0 : inset.top }}>
+        <ScrollView key={tab} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+          contentContainerStyle={[{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingBottom: 24 }, !home && { padding: 16 }]}>
           {!home && (
             <Tap label={t('back')} onPress={back} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, paddingRight: 14, marginBottom: 6 }}>
               <Icon name="arrow-left" /><T w="bold" color={c.green}>{t('back')}</T>
             </Tap>
           )}
           <Screen />
-        </ScrollView>}
+        </ScrollView>
+        {/* Keeps scrolled text from running under the clock and battery. */}
+        {home && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: inset.top, backgroundColor: c.hero[0] }} />}
+        </View>}
       </KeyboardAvoidingView>
       <View style={{ flexDirection: 'row', backgroundColor: c.card, borderTopWidth: 1, borderColor: c.line, paddingTop: 8, paddingBottom: Math.max(8, inset.bottom) }}>
         {TABS.map(([id, off, on]) => {
@@ -59,6 +64,7 @@ function Shell({ tab }: { tab: Tab }) {
           return (
             <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: sel }} label={t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)} onPress={() => go(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
               <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16, backgroundColor: sel ? c.soft : 'transparent' }}><Icon name={sel ? on : off} size={23} color={sel ? c.green : c.muted} /></View>
+              {id === 'community' && <Badge count={inbox.total} style={{ position: 'absolute', top: -4, left: '56%' }} />}
               <T size={11} w={sel ? 'black' : 'med'} color={sel ? c.green : c.muted}>{t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)}</T>
             </Tap>
           );
@@ -76,6 +82,7 @@ export default function App() {
   const [fontsReady, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold, Amiri_400Regular });
   const { data, today } = store;
   useLockCounts(!!data, store.update);
+  const inbox = useInbox(`${tab}|${group?.id ?? ''}|${data?.name ? 1 : 0}`);
   // Keep the ranking up to date in the background. Offline, it tries again next time.
   const listing = data ? `${data.name}|${data.place?.country}|${data.place?.district}|${data.hidden?.join()}` : '';
   const counted = JSON.stringify(data?.days[today] ?? {});
@@ -120,7 +127,7 @@ export default function App() {
   if (!data || (!fontsReady && !fontError)) return <View style={{ flex: 1, justifyContent: 'center', backgroundColor: light.bg }}><ActivityIndicator color={light.green} /></View>;
   return (
     <SafeAreaProvider>
-      <AppContext.Provider value={{ ...store, data, day: { ...emptyDay(), ...data.days[today] }, t: tr(data.lang), c: data.dark ? darkColors : light, go, section, group, openGroup, back, onBack }}>
+      <AppContext.Provider value={{ ...store, data, day: { ...emptyDay(), ...data.days[today] }, t: tr(data.lang), c: data.dark ? darkColors : light, go, section, group, openGroup, back, onBack, inbox }}>
         {data.place ? <Shell tab={tab} /> : <Welcome />}
       </AppContext.Provider>
     </SafeAreaProvider>

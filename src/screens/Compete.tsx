@@ -9,6 +9,7 @@ import Groups from './Groups';
 import { db } from '../api';
 import Hifz from './Hifz';
 import { FriendsCard, useFriends } from './Friends';
+import { Alerts } from '../inbox';
 
 const CAT_ICON = ['water-outline', 'heart-outline', 'star-four-points-outline', 'book-open-variant-outline', 'format-list-numbered'] as const;
 
@@ -37,6 +38,7 @@ export default function Compete() {
   return (
     <View style={{ gap: 14 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Icon name="sword-cross" size={26} color={c.gold} /><T size={26} w="black">{t('compete')}</T></View>
+      <Alerts />
       <Tournament />
       <Groups />
       <Card>

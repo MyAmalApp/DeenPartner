@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { PRAYERS } from '../data';
+import { Alerts } from '../inbox';
 import { offset, streak, toggle, total, useApp, Worship, Tab } from '../store';
 import { Bar, Card, Check, Icon, IconName, Section, T, Tap } from '../ui';
 
@@ -13,7 +14,8 @@ const Star = () => (
 );
 
 export default function Home() {
-  const { c, t, data, day, update, updateDay, go } = useApp();
+  const { c, t, data, day, update, updateDay, go, inbox } = useApp();
+  const waiting = inbox.friends.length + inbox.invites.length > 0;
   const top = useSafeAreaInsets().top;
   const now = offset(0);
   const items = [...data.routines, ...day.tasks];
@@ -44,7 +46,8 @@ export default function Home() {
       </LinearGradient>
 
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
-        <Card style={{ marginTop: -42 }}>
+        <Alerts style={{ marginTop: -42 }} />
+        <Card style={{ marginTop: waiting ? 0 : -42 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <T w="black" size={15}>{t('prayers')}</T><T w="bold" color={c.gold}>{day.prayers.length}/5</T>
           </View>

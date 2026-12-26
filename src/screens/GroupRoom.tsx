@@ -11,10 +11,11 @@ import { Avatar } from './Board';
 import { AddFriend } from './Friends';
 import GroupRecord from './GroupRecord';
 import { InviteFriends } from './Find';
+import { Badge } from '../inbox';
 
 type Versus = TeamRow;
 type Page = 'ranking' | 'goal' | 'members' | 'more';
-const PAGES: [Page, IconName][] = [['ranking', 'podium'], ['goal', 'target'], ['members', 'account-multiple'], ['more', 'cog-outline']];
+const PAGES: [Page, IconName][] = [['members', 'account-multiple'], ['ranking', 'podium'], ['goal', 'target'], ['more', 'cog-outline']];
 const PAGE_KEY = { ranking: 'ranking', goal: 'goalTab', members: 'membersTab', more: 'moreTab' } as const;
 const Line = ({ children }: { children: React.ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
 const num = (n: number) => Number(n).toLocaleString('en-US');
@@ -31,14 +32,15 @@ function Confirm({ text, yes, onYes, onNo }: { text: string; yes: string; onYes:
 }
 
 export default function GroupRoom() {
-  const { c, t, data, go, group, openGroup, onBack } = useApp();
+  const { c, t, data, go, group, openGroup, onBack, inbox } = useApp();
   const g = group as Group;
   const inset = useSafeAreaInsets();
   const field = useField();
   const { busy, error, run } = useAction();
   const admin = g.role === 'admin';
   const allowed = g.categories;
-  const [page, setPage] = useState<Page>('ranking');
+  const [page, setPage] = useState<Page>('members');
+  const [opened, setOpened] = useState('');
   const [picked, setCat] = useState<Cat>(allowed[0]);
   const cat = allowed.includes(picked) ? picked : allowed[0];
   const [period, setPeriod] = useState(2);
@@ -63,9 +65,9 @@ export default function GroupRoom() {
     setVersus(await groupRanking(g.type === 'family', 'world', { p_category: cat, p_from: from(2) }).catch(() => rpc<Versus[]>('group_versus', { p_category: cat, p_from: from(2) })));
   }), [run, data, g.id, g.type, admin, cat, period]);
   useEffect(() => { load(); const timer = setInterval(load, 30000); return () => clearInterval(timer); }, [load]);
-  // Back goes to the ranking page first, then leaves the group.
+  // Back goes to the members page first, then leaves the group.
   useEffect(() => {
-    onBack.current = () => { if (page === 'ranking') return false; setPage('ranking'); return true; };
+    onBack.current = () => { if (page === 'members') return false; setPage('members'); return true; };
     return () => { onBack.current = null; };
   }, [page, onBack]);
 
@@ -273,13 +275,14 @@ export default function GroupRoom() {
         {page === 'members' && <>
           {pending.length > 0 && (
             <Card style={{ borderColor: c.gold }}>
-              <T w="black">{t('requests')}</T>
+              <T w="black" color={c.goldText}>{t('requests')} ({pending.length})</T>
               {pending.map(p => (
                 <View key={p.user_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <T w="bold" style={{ flex: 1 }}>{p.name}</T>
                   {[true, false].map(ok => <Chip key={String(ok)} label={t(ok ? 'accept' : 'decline')} on={ok} onPress={() => run(async () => {
                     await rpc('decide_member', { p_group: g.id, p_user: p.user_id, p_accept: ok });
                     setPending(list => list.filter(x => x.user_id !== p.user_id));
+                    inbox.reload();
                     setRows(await rpc<Row[]>('group_board', { p_group: g.id, p_category: cat, p_from: from(period) }));
                   })} />)}
                 </View>
@@ -301,13 +304,16 @@ export default function GroupRoom() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
                   <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><T w="black" color={c.green}>{r.name.slice(0, 1).toUpperCase()}</T></View>
                   <View style={{ flex: 1 }}><T w="bold">{r.name}{r.is_me ? ` (${t('you')})` : ''}</T>{r.role === 'admin' && <T size={11} color={c.gold} w="bold">{t('adminWord')}</T>}</View>
-                  {dhikr.length > 0 && <View style={{ alignItems: 'flex-end' }}><T size={11} color={c.muted}>{t('dhikrTotal')}</T><T size={17} w="black" color={c.green}>{show(dhikrOf(counts[r.user_id]))}</T></View>}
+                  {dhikr.length > 0 && <View style={{ alignItems: 'flex-end' }}><T size={11} color={c.muted}>{t('total')}</T><T size={17} w="black" color={c.green}>{show(dhikrOf(counts[r.user_id]))}</T></View>}
+                  <Tap label={`${t(opened === r.user_id ? 'hideDetails' : 'viewDetails')} ${r.name}`} accessibilityState={{ expanded: opened === r.user_id }} onPress={() => setOpened(opened === r.user_id ? '' : r.user_id)} style={{ minHeight: 36, paddingHorizontal: 10, borderRadius: 18, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}>
+                    <T size={12} w="bold" color={c.green}>{t(opened === r.user_id ? 'hideDetails' : 'viewDetails')}</T>
+                  </Tap>
                   {!r.is_me && <AddFriend userId={r.user_id} name={r.name} />}
                   {admin && !r.is_me && r.role !== 'admin' && (
                     <Tap label={`Manage ${r.name}`} onPress={() => setRemoving(removing === r.user_id ? '' : r.user_id)} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name="dots-vertical" color={c.muted} /></Tap>
                   )}
                 </View>
-                {breakdown(counts[r.user_id])}
+                {opened === r.user_id && breakdown(counts[r.user_id])}
                 {removing === r.user_id && <Confirm text={`${r.name}: ${t('removeAsk')}`} yes={t('remove')} onNo={() => setRemoving('')} onYes={() => run(async () => {
                   await rpc('decide_member', { p_group: g.id, p_user: r.user_id, p_accept: false });
                   setRows(list => list.filter(x => x.user_id !== r.user_id)); setRemoving('');
@@ -348,6 +354,7 @@ export default function GroupRoom() {
         {PAGES.map(([id, icon]) => (
           <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: id === page }} label={t(PAGE_KEY[id])} onPress={() => setPage(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
             <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16, backgroundColor: id === page ? c.soft : 'transparent' }}><Icon name={icon} size={23} color={id === page ? c.green : c.muted} /></View>
+            {id === 'members' && <Badge count={pending.length} style={{ position: 'absolute', top: -4, left: '56%' }} />}
             <T size={11} w={id === page ? 'black' : 'med'} color={id === page ? c.green : c.muted}>{t(PAGE_KEY[id])}</T>
           </Tap>
         ))}

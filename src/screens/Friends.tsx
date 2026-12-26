@@ -10,7 +10,7 @@ export type Friend = { user_id: string; name: string; state: 'friend' | 'sent' |
 
 // Online friends need a database with supabase/update.sql. 'off' means the score codes are used instead.
 export function useFriends() {
-  const { data } = useApp();
+  const { data, inbox } = useApp();
   const [status, setStatus] = useState<'loading' | 'on' | 'off'>(db ? 'loading' : 'off');
   const [list, setList] = useState<Friend[]>([]);
   const [code, setCode] = useState('');
@@ -27,19 +27,19 @@ export function useFriends() {
       if (/my_friend/.test(m)) return setStatus('off');
       setError(m); setStatus('on');
     }
-  }, [data.name]);
+  }, [data.name, inbox.version]);
   useEffect(() => { reload(); const timer = setInterval(reload, 30000); return () => clearInterval(timer); }, [reload]);
   return { status, list, code, error, reload };
 }
 
 export function FriendsCard({ friends }: { friends: ReturnType<typeof useFriends> }) {
-  const { c, t } = useApp();
+  const { c, t, inbox } = useApp();
   const field = useField();
   const { busy, error, run } = useAction();
   const [code, setCode] = useState('');
   const [removing, setRemoving] = useState('');
   const [sent, setSent] = useState('');
-  const act = (fn: string, args: Record<string, unknown>) => run(async () => { await rpc(fn, args); setRemoving(''); await friends.reload(); });
+  const act = (fn: string, args: Record<string, unknown>) => run(async () => { await rpc(fn, args); setRemoving(''); await friends.reload(); await inbox.reload(); });
   const of = (state: Friend['state']) => friends.list.filter(f => f.state === state);
   const Person = ({ f, children }: { f: Friend; children: React.ReactNode }) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46 }}>
@@ -51,17 +51,6 @@ export function FriendsCard({ friends }: { friends: ReturnType<typeof useFriends
   return (
     <Card>
       <T w="black">{t('gFriendsShort')} ({of('friend').length})</T>
-      {of('received').length > 0 && (
-        <View style={{ gap: 8, padding: 12, borderRadius: 16, borderWidth: 1.5, borderColor: c.gold }}>
-          <T w="black" color={c.goldText}>{t('friendRequests')} ({of('received').length})</T>
-          {of('received').map(f => (
-            <Person key={f.user_id} f={f}>
-              <Chip label={t('accept')} on onPress={() => act('answer_friend', { p_user: f.user_id, p_accept: true })} />
-              <Chip label={t('decline')} onPress={() => act('answer_friend', { p_user: f.user_id, p_accept: false })} />
-            </Person>
-          ))}
-        </View>
-      )}
       {of('friend').map(f => (
         <View key={f.user_id} style={{ gap: 6 }}>
           <Person f={f}>

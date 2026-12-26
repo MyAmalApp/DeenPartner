@@ -48,7 +48,7 @@ const s = {
   lockOpen: ['Open lock screen counter', 'লক স্ক্রিন কাউন্টার খুলুন'], lockTitle: ['Lock screen counter', 'লক স্ক্রিন কাউন্টার'], lockOn: ['Show counter on lock screen', 'লক স্ক্রিনে কাউন্টার দেখান'], lockVolume: ['Count with volume buttons', 'ভলিউম বোতামে গুনুন'],
   lockNote: ['Open the counter, lock the phone, then press power: the counter is on top. With volume counting on, both volume buttons add 1 and the sound does not change. Long buzz at every 33. Turn it off when you finish.', 'কাউন্টার খুলে ফোন লক করুন, তারপর পাওয়ার বোতাম চাপলেই কাউন্টার সামনে থাকবে। ভলিউম চালু করলে দুই বোতামেই ১ করে যোগ হবে, সাউন্ড বদলাবে না। প্রতি ৩৩-এ লম্বা কাঁপুনি। শেষ হলে বন্ধ করুন।'],
   lockDenied: ['Allow notifications for DeenPartner to use this.', 'এটি ব্যবহার করতে DeenPartner-এর নোটিফিকেশন চালু করুন।'],
-  cancel: ['Cancel', 'থাক'], remove: ['Remove', 'বাদ দিন'], removeAsk: ['remove from this group? They cannot rejoin with the code.', 'এই দল থেকে বাদ দেবেন? কোড দিয়ে আর ঢুকতে পারবে না।'], leaveAsk: ['Do you want to leave this group?', 'আপনি কি এই দল ছাড়তে চান?'],
+  viewDetails: ['View', 'দেখুন'], hideDetails: ['Close', 'বন্ধ'], cancel: ['Cancel', 'থাক'], remove: ['Remove', 'বাদ দিন'], removeAsk: ['remove from this group? They cannot rejoin with the code.', 'এই দল থেকে বাদ দেবেন? কোড দিয়ে আর ঢুকতে পারবে না।'], leaveAsk: ['Do you want to leave this group?', 'আপনি কি এই দল ছাড়তে চান?'],
   back: ['Back', 'পিছনে'], category: ['Category', 'বিভাগ'], range: ['Time', 'সময়'], goalSentence: ['Our target together', 'সবাই মিলে আমাদের লক্ষ্য'], done: ['Done', 'হয়েছে'],
   uTimes: ['times', 'বার'], uPages: ['pages', 'পৃষ্ঠা'], uAyahs: ['ayahs', 'আয়াত'],
   city: ['City', 'শহর'], groupsTab: ['Groups', 'গ্রুপ'], reportAsk: ['Report?', 'রিপোর্ট?'],
