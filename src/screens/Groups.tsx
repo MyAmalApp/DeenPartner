@@ -66,12 +66,15 @@ export default function Groups() {
           <Icon name="chevron-right" />
         </Tap>
       ))}
-      {form === '' && <>
+      {/* One group per account. A request still waiting counts, so it can be taken back here. */}
+      {groups.filter(g => g.status !== 'active').map(g => <Chip key={g.id} label={t('cancelRequest')} onPress={() => run(async () => { await rpc('leave_group', { p_group: g.id }); setGroups(await rpc<Group[]>('my_groups')); })} />)}
+      {groups.length > 0 && <T size={12} color={c.muted}>{t('oneGroup')}</T>}
+      {!groups.length && form === '' && <>
         <Chip on label={t('createGroup')} onPress={() => { setForm('create'); setError(''); }} />
         <Chip label={t('joinGroup')} onPress={() => { setForm('join'); setError(''); }} />
         {!db && <T size={12} color={c.muted}>{t('testMode')}</T>}
       </>}
-      {form !== '' && (
+      {!groups.length && form !== '' && (
         <View style={{ gap: 10 }}>
           <T size={12} color={c.muted}>{t(db ? 'shareNote' : 'testMode')}</T>
           <TextInput {...field} value={data.name} onChangeText={v => update(d => ({ ...d, name: v.slice(0, 24) }))} placeholder={t('yourName')} />

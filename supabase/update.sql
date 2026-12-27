@@ -43,7 +43,7 @@ $$;
 
 create function public.create_group(p_name text, p_type text) returns uuid language plpgsql security definer set search_path = public as $$
 declare g uuid; begin
-  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
   insert into groups (name, type, code) values (trim(p_name), p_type, upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10))) returning id into g;
   insert into members (group_id, user_id, role) values (g, auth.uid(), 'admin');
   return g;
@@ -54,7 +54,7 @@ declare g groups; begin
   select * into g from groups where code = upper(trim(p_code)) for update;
   if g.id is null then raise exception 'No group has that code'; end if;
   if exists (select 1 from members where group_id = g.id and user_id = auth.uid()) then return g.id; end if;
-  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
   if (select count(*) from members where group_id = g.id) >= (case when g.type = 'community' then 1000 else 100 end) then raise exception 'This group is full'; end if;
   insert into members (group_id, user_id, status) values (g.id, auth.uid(), case when g.approval then 'pending' else 'active' end);
   return g.id;
@@ -506,7 +506,7 @@ declare g groups; begin
   if g.id is null then raise exception 'No group has that code'; end if;
   if exists (select 1 from members where group_id = g.id and user_id = auth.uid()) then return g.id; end if;
   if exists (select 1 from group_removed where group_id = g.id and user_id = auth.uid()) then raise exception 'The admin removed you from this group'; end if;
-  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
   if (select count(*) from members where group_id = g.id) >= 50 then raise exception 'This group is full'; end if;
   insert into members (group_id, user_id, status) values (g.id, auth.uid(), case when g.approval then 'pending' else 'active' end);
   delete from group_invites where group_id = g.id and user_id = auth.uid();
@@ -542,7 +542,7 @@ declare g groups; who uuid; boss boolean; begin
   if not p_accept then return; end if;
   if who is null or not exists (select 1 from members where group_id = p_group and user_id = who and status = 'active')
     or exists (select 1 from group_removed where group_id = p_group and user_id = auth.uid()) then raise exception 'This invite is no longer valid'; end if;
-  if (select count(*) from members where user_id = auth.uid()) >= 20 then raise exception 'You can be in up to 20 groups'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
   if (select count(*) from members where group_id = p_group) >= 50 then raise exception 'This group is full'; end if;
   boss := exists (select 1 from members where group_id = p_group and user_id = who and role = 'admin');
   insert into members (group_id, user_id, status) values (p_group, auth.uid(), case when g.approval and not boss then 'pending' else 'active' end)

@@ -71,6 +71,7 @@ const s = {
   googleTakenHere: ['This Google account already has a DeenPartner account.', 'এই Google অ্যাকাউন্টে আগে থেকেই অ্যাকাউন্ট আছে।'], googleUseThat: ['Switch to that account', 'সেই অ্যাকাউন্টে যান'],
   googleNeedsDb: ['Google login works in the real app, not in this test version.', 'Google লগইন আসল অ্যাপে কাজ করবে, এই টেস্ট ভার্সনে না।'],
   signOut: ['Sign out', 'লগআউট'], signOutSure: ['Tap again to sign out', 'লগআউট করতে আবার চাপুন'], signOutWarn: ['Planner, prayers and notes on this phone will be erased. Counts stay in your account.', 'এই ফোনের প্ল্যানার, নামাজ ও নোট মুছে যাবে। গণনা অ্যাকাউন্টে থাকবে।'],
+  oneGroup: ['One account can be in one group. To join another, leave this one first (inside the group: Settings).', 'এক অ্যাকাউন্টে একটাই গ্রুপ। অন্যটায় যেতে আগে এটা ছাড়ুন (গ্রুপের ভেতরে: সেটিংস)।'], cancelRequest: ['Cancel request', 'অনুরোধ বাতিল'],
   viewDetails: ['View', 'দেখুন'], hideDetails: ['Close', 'বন্ধ'], cancel: ['Cancel', 'থাক'], remove: ['Remove', 'বাদ দিন'], removeAsk: ['remove from this group? They cannot rejoin with the code.', 'এই দল থেকে বাদ দেবেন? কোড দিয়ে আর ঢুকতে পারবে না।'], leaveAsk: ['Do you want to leave this group?', 'আপনি কি এই দল ছাড়তে চান?'],
   back: ['Back', 'পিছনে'], category: ['Category', 'বিভাগ'], range: ['Time', 'সময়'], goalSentence: ['Our target together', 'সবাই মিলে আমাদের লক্ষ্য'], done: ['Done', 'হয়েছে'],
   uTimes: ['times', 'বার'], uPages: ['pages', 'পৃষ্ঠা'], uAyahs: ['ayahs', 'আয়াত'],

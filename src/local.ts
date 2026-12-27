@@ -15,6 +15,7 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   if (fn === 'set_name') s.name = a.p_name;
   else if (fn === 'sync_activity') s.rows = a.p_rows;
   else if (fn === 'create_group') {
+    if (s.groups.length) throw new Error('You can be in only one group. Leave it first.');
     if (String(a.p_name).trim().length < 2) throw new Error('Enter a group name');
     const id = `local-${Date.now()}`;
     s.groups.push({ id, name: a.p_name.trim(), type: a.p_type, approval: false, versus: false, goals: [] });
