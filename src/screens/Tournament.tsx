@@ -7,7 +7,7 @@ import { useAction } from './Groups';
 import { fridayWindow } from '../friday';
 
 type State = { week: string; open: boolean; done: string; kahf: boolean };
-type Line = { group_id: string; name: string; points: number; kahf: number; place: number; is_mine: boolean };
+type Line = { group_id: string; name: string; points: number; kahf: number; place: number; is_mine: boolean; big: boolean };
 export const MEDAL = ['🥇', '🥈', '🥉'];
 
 const TITLE = ['champion', 'runnerUp', 'runnerUp2'] as const;
@@ -56,16 +56,16 @@ export function useTournament() {
     try {
       await sync(data);
       let s = (await rpc<State[]>('tournament_state'))[0];
-      let lines = s.open ? await rpc<Line[]>('tournament_board', { p_week: s.week }) : [];
+      let lines = s.open ? await rpc<Line[]>('tournament_divisions', { p_week: s.week }) : [];
       // Al-Kahf marked before the group joined is passed on once it has.
       if (s.open && !s.kahf && data.friday?.[fridayWindow().week]?.kahf && lines.some(r => r.is_mine)) {
         await rpc('set_kahf', { p_done: true }).catch(() => {});
         s = { ...s, kahf: true };
-        lines = await rpc<Line[]>('tournament_board', { p_week: s.week });
+        lines = await rpc<Line[]>('tournament_divisions', { p_week: s.week });
       }
       setState(s);
       setRows(lines);
-      setPast(await rpc<Line[]>('tournament_board', { p_week: s.done }));
+      setPast(await rpc<Line[]>('tournament_divisions', { p_week: s.done }));
       setGroups((await rpc<Group[]>('my_groups')).filter(g => g.status === 'active'));
     } catch (e) {
       if (!/tournament_/.test((e as Error).message)) throw e;
@@ -83,7 +83,11 @@ export function GroupBoard({ board }: { board: ReturnType<typeof useTournament> 
   const { state, rows, past, groups, needSql, busy, error, act } = board;
   const entered = (id: string) => rows.some(r => r.group_id === id);
   const open = !!state?.open;
-  const winners = past.filter(r => r.place <= 3 && Number(r.points) > 0);
+  // Starts on the division the person's own group is in.
+  const [picked, setPicked] = useState<boolean | null>(null);
+  const big = picked ?? (rows.find(r => r.is_mine) ?? past.find(r => r.is_mine))?.big ?? false;
+  const ranked = rows.filter(r => !!r.big === big);
+  const winners = past.filter(r => !!r.big === big && r.place <= 3 && Number(r.points) > 0);
   const points = (r: Line) => <T size={17} w="black" color={c.green}>{Number(r.points).toLocaleString('en-US')}</T>;
   return (
     <>
@@ -100,8 +104,12 @@ export function GroupBoard({ board }: { board: ReturnType<typeof useTournament> 
         </View>
       ))}
       {!needSql && groups.length === 0 && <T size={12} color={c.muted}>{t('tourneyNoGroup')}</T>}
-      {rows.length > 0 && <T w="black">{t('ranking')}</T>}
-      {rows.map(r => (
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {[false, true].map(x => <View key={String(x)} style={{ flex: 1 }}><Chip grow on={big === x} label={t(x ? 'upTo50' : 'upTo25')} onPress={() => setPicked(x)} /></View>)}
+      </View>
+      <T size={11} color={c.muted}>{t('divisionNote')}</T>
+      {ranked.length > 0 && <T w="black">{t('ranking')}</T>}
+      {ranked.map(r => (
         <View key={r.group_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: r.is_mine ? c.soft : 'transparent' }}>
           <T size={18} w="black" style={{ width: 30 }}>{MEDAL[r.place - 1] ?? r.place}</T>
           <View style={{ flex: 1 }}><T w="bold">{r.name}</T>{Number(r.kahf) > 0 && <T size={11} color={c.muted}>{t('kahfCount')}: {r.kahf}</T>}</View>

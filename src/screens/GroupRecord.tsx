@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { db, GROUP_LIMIT, rpc, signIn, sync } from '../api';
+import { db, memberLimit, rpc, signIn, sync } from '../api';
 import { Cat } from '../compete';
 import { useApp } from '../store';
 import { Card, Chip, T } from '../ui';
@@ -44,7 +44,7 @@ export default function GroupRecord({ id }: { id: string }) {
         <View style={{ gap: 8, padding: 12, borderRadius: 14, borderWidth: 1.5, borderColor: c.gold }}>
           <T size={12} color={c.muted}>{t('inviteCode')} · {t(head.approval ? 'joinAsk' : 'joinOpen')}</T>
           <T selectable size={20} w="black" style={{ letterSpacing: 3 }}>{head.code}</T>
-          {!head.joined && (head.members >= GROUP_LIMIT
+          {!head.joined && (head.members >= memberLimit(info?.level)
             ? <T w="black" color={c.goldText}>{t('full')}</T>
             : <Chip label={busy ? '…' : t(head.approval ? 'askJoin' : 'join')} on onPress={() => run(async () => {
                 if (!data.name.trim()) throw new Error(t('needName'));

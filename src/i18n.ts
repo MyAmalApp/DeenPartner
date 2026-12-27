@@ -78,6 +78,8 @@ const s = {
   page: ['page', 'পৃষ্ঠা'], byPage: ['By page', 'পৃষ্ঠা ধরে'], bySurah: ['By surah', 'সূরা ধরে'], fromAyah: ['From ayah', 'কত আয়াত থেকে'], toAyah: ['To ayah', 'কত পর্যন্ত'], addReading: ['Add this reading', 'পড়া যোগ করুন'],
   kahfHint: ['For Al-Kahf use the Surah Al-Kahf button above.', 'সূরা কাহাফের জন্য উপরের কাহাফ বাটন ব্যবহার করুন।'], readOnce: ['If the same reading is entered both ways, only the larger one counts.', 'একই পড়া দুইভাবে দিলে যেটায় বেশি পয়েন্ট, শুধু সেটা ধরা হবে।'],
   pointsNote: ['Points are only for the challenge. Reward is known to Allah.', 'পয়েন্ট শুধু প্রতিযোগিতার হিসাব। সওয়াবের হিসাব আল্লাহ জানেন।'],
+  upTo25: ['Up to 25', '২৫ জন পর্যন্ত'], upTo50: ['26 to 50', '২৬ থেকে ৫০ জন'], divisionNote: ['Groups compete with groups of their own size.', 'গ্রুপগুলো নিজের আকারের গ্রুপের সাথে প্রতিযোগিতা করে।'],
+  limitHow: ['Up to 25 members. From level 5, up to 50.', 'সর্বোচ্চ ২৫ জন। লেভেল ৫ থেকে ৫০ জন।'],
   viewDetails: ['View', 'দেখুন'], hideDetails: ['Close', 'বন্ধ'], cancel: ['Cancel', 'থাক'], remove: ['Remove', 'বাদ দিন'], removeAsk: ['remove from this group? They cannot rejoin with the code.', 'এই দল থেকে বাদ দেবেন? কোড দিয়ে আর ঢুকতে পারবে না।'], leaveAsk: ['Do you want to leave this group?', 'আপনি কি এই দল ছাড়তে চান?'],
   back: ['Back', 'পিছনে'], category: ['Category', 'বিভাগ'], range: ['Time', 'সময়'], goalSentence: ['Our target together', 'সবাই মিলে আমাদের লক্ষ্য'], done: ['Done', 'হয়েছে'],
   uTimes: ['times', 'বার'], uPages: ['pages', 'পৃষ্ঠা'], uAyahs: ['ayahs', 'আয়াত'],

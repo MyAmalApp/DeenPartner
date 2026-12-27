@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { GROUP_LIMIT, rpc } from '../api';
+import { memberLimit, rpc } from '../api';
 import { useApp } from '../store';
 import { Bar, Icon, T } from '../ui';
 
@@ -39,7 +39,7 @@ export function GroupInfo({ info, bare }: { info: Info; bare?: boolean }) {
   const rows = [
     [t('groupKind'), t(kindKey(info.type))],
     [t('whoJoins'), t(info.approval ? 'joinAsk' : 'joinOpen')],
-    [t('membersTab'), `${info.members}/${GROUP_LIMIT}`],
+    [t('membersTab'), `${info.members}/${memberLimit(info.level)}`],
     ...(info.district ? [[t('districtWord'), info.district]] : []),
   ];
   return (
@@ -62,6 +62,7 @@ export function GroupInfo({ info, bare }: { info: Info; bare?: boolean }) {
         <T size={11} color={c.muted}>{(next - Number(info.points)).toLocaleString('en-US')} {t('toNextLevel')}</T>
       </>}
       <T size={11} color={c.muted}>{t('levelHow')}</T>
+      <T size={11} color={c.muted}>{t('limitHow')}</T>
     </View>
   );
 }

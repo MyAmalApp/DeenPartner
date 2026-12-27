@@ -48,7 +48,7 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'tournament_state') { const n = new Date(Date.now() + 6 * 3600000), d = n.getUTCDay(), h = n.getUTCHours(); out = [{ week: 'test', open: (d === 4 && h >= 18) || (d === 5 && h < 18), done: 'none', kahf: !!s.tour?.kahf }]; }
   else if (fn === 'join_tournament') s.tour = { entered: [...(s.tour?.entered ?? []), a.p_group], kahf: !!s.tour?.kahf, base: s.tour?.base ?? ['istighfar', 'durood', 'zikr'].reduce((n, x) => n + sum(x, '2000-01-01'), 0) };
   else if (fn === 'set_kahf') { if (s.tour) s.tour.kahf = a.p_done; }
-  else if (fn === 'tournament_board') out = a.p_week === 'none' ? [] : s.groups.filter(g => s.tour?.entered.includes(g.id)).map(g => ({ group_id: g.id, name: g.name, place: 1, is_mine: true, kahf: s.tour!.kahf ? 1 : 0,
+  else if (fn === 'tournament_divisions') out = a.p_week === 'none' ? [] : s.groups.filter(g => s.tour?.entered.includes(g.id)).map(g => ({ group_id: g.id, name: g.name, place: 1, is_mine: true, big: false, kahf: s.tour!.kahf ? 1 : 0,
     points: Math.max(0, ['istighfar', 'durood', 'zikr'].reduce((n, x) => n + sum(x, '2000-01-01'), 0) - s.tour!.base) + (s.tour!.kahf ? 2000 : 0) }));
   else if (fn === 'tournament_badges') out = [];
   else if (fn === 'person_record') out = ['istighfar', 'durood', 'zikr', 'quran', 'ayahs'].map(category => {

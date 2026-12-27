@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Share, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { db, Group, groupRanking, GROUP_LIMIT, TeamRow, Milestone, Row, rpc, sync } from '../api';
+import { db, Group, groupRanking, memberLimit, TeamRow, Milestone, Row, rpc, sync } from '../api';
 import { CATS, Cat, PERIODS } from '../compete';
 import { dayKey, offset, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Select, T, Tap } from '../ui';
@@ -169,7 +169,7 @@ export default function GroupRoom() {
                 <T size={19} w="black" color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{g.name}</T>
                 <Icon name={showCard ? 'chevron-up' : 'information-outline'} size={18} color="#E9CD85" />
               </View>
-              <T size={11} color="#B9D5C8">{info ? `${t('levelWord')} ${info.level} · ` : ''}{t(kindKey(g.type))} · {rows.length || g.members}/{GROUP_LIMIT} {t('membersWord')}{admin ? ` · ${t('adminWord')}` : ''}</T>
+              <T size={11} color="#B9D5C8">{info ? `${t('levelWord')} ${info.level} · ` : ''}{t(kindKey(g.type))} · {rows.length || g.members}/{memberLimit(info?.level)} {t('membersWord')}{admin ? ` · ${t('adminWord')}` : ''}</T>
             </Tap>
             <Tap label={t('refresh')} onPress={load} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={busy ? 'progress-clock' : 'refresh'} color="#fff" /></Tap>
           </View>

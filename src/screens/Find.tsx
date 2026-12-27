@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
-import { db, GROUP_LIMIT, rpc, signIn, sync } from '../api';
+import { db, memberLimit, rpc, signIn, sync } from '../api';
 import { useApp } from '../store';
 import { Card, Chip, T } from '../ui';
 import { useField } from './Worship';
@@ -59,7 +59,7 @@ export function FindGroups({ find }: { find: ReturnType<typeof useFind> }) {
                 {!!info && <LevelBadge level={info.level} />}
                 <View style={{ flex: 1, gap: 2 }}>
                   <T w="black">{g.name}</T>
-                  <T size={12} color={c.muted}>{t(kindKey(g.type))} · {g.members}/{GROUP_LIMIT} {t('membersWord')}{g.district ? ` · ${g.district}` : ''}</T>
+                  <T size={12} color={c.muted}>{t(kindKey(g.type))} · {g.members}/{memberLimit(info?.level)} {t('membersWord')}{g.district ? ` · ${g.district}` : ''}</T>
                   <T size={12} color={c.muted}>{t(g.approval ? 'joinAsk' : 'joinOpen')}</T>
                   {g.friends > 0 && <T size={12} w="bold" color={c.green}>{g.friends} {t('friendsThere')}</T>}
                 </View>
@@ -70,7 +70,7 @@ export function FindGroups({ find }: { find: ReturnType<typeof useFind> }) {
               </>}
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <View style={{ flex: 1 }}><Chip grow label={t(shown ? 'hideDetails' : 'viewDetails')} onPress={() => setOpened(shown ? '' : g.id)} /></View>
-                <View style={{ flex: 1 }}>{g.members >= GROUP_LIMIT
+                <View style={{ flex: 1 }}>{g.members >= memberLimit(info?.level)
                   ? <T size={12} w="black" color={c.goldText}>{t('full')}</T>
                   : <Chip grow label={find.busy ? '…' : t(g.approval ? 'askJoin' : 'join')} on onPress={() => find.act('join_group', { p_code: g.code })} />}</View>
               </View>

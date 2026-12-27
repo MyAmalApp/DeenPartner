@@ -507,7 +507,7 @@ declare g groups; begin
   if exists (select 1 from members where group_id = g.id and user_id = auth.uid()) then return g.id; end if;
   if exists (select 1 from group_removed where group_id = g.id and user_id = auth.uid()) then raise exception 'The admin removed you from this group'; end if;
   if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
-  if (select count(*) from members where group_id = g.id) >= 50 then raise exception 'This group is full'; end if;
+  if (select count(*) from members where group_id = g.id) >= member_limit(g.id) then raise exception 'This group is full'; end if;
   insert into members (group_id, user_id, status) values (g.id, auth.uid(), case when g.approval then 'pending' else 'active' end);
   delete from group_invites where group_id = g.id and user_id = auth.uid();
   return g.id;
@@ -543,7 +543,7 @@ declare g groups; who uuid; boss boolean; begin
   if who is null or not exists (select 1 from members where group_id = p_group and user_id = who and status = 'active')
     or exists (select 1 from group_removed where group_id = p_group and user_id = auth.uid()) then raise exception 'This invite is no longer valid'; end if;
   if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
-  if (select count(*) from members where group_id = p_group) >= 50 then raise exception 'This group is full'; end if;
+  if (select count(*) from members where group_id = p_group) >= member_limit(p_group) then raise exception 'This group is full'; end if;
   boss := exists (select 1 from members where group_id = p_group and user_id = who and role = 'admin');
   insert into members (group_id, user_id, status) values (p_group, auth.uid(), case when g.approval and not boss then 'pending' else 'active' end)
     on conflict do nothing;
@@ -980,3 +980,65 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select gid, pts, k, rank() over (order by pts desc) from p
 $$;
 revoke execute on function public.keep_tournament_score(), public.tournament_places(date) from public, anon, authenticated;
+
+-- A group takes 25 members, and 50 from level 5. Groups already larger keep everyone.
+create or replace function public.member_limit(p_group uuid) returns int language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin return case when points_level(group_points(p_group)) >= 5 then 50 else 25 end; end $$;
+
+-- The Friday tournament has two divisions: up to 25 members and 26 to 50. A group's size is the most it had
+-- while taking part, so removing members after they counted does not move it to the smaller division.
+alter table public.tournament_entries add column if not exists size int not null default 0;
+create or replace function public.join_tournament(p_group uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare w date; live boolean; begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  select t.week, t.open into w, live from tournament_window() t;
+  if not live then raise exception 'The tournament opens Thursday at 6 pm'; end if;
+  insert into tournament_entries (week, group_id, size)
+  values (w, p_group, (select count(*) from members where group_id = p_group and status = 'active')) on conflict do nothing;
+end $$;
+
+create or replace function public.keep_tournament_score() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare w date; live boolean; d int; begin
+  select t.week, t.open into w, live from tournament_window() t;
+  if not live or new.day < w - 1 or new.day > w or new.category not in ('istighfar','durood','zikr','quran','ayahs') then return new; end if;
+  d := new.count - (case when tg_op = 'UPDATE' then old.count else 0 end);
+  if d = 0 then return new; end if;
+  insert into tournament_scores as s (week, group_id, user_id, category, count)
+  select w, e.group_id, new.user_id, new.category, d from tournament_entries e
+    join members m on m.group_id = e.group_id and m.user_id = new.user_id and m.status = 'active' where e.week = w
+  on conflict (week, group_id, user_id, category) do update set count = s.count + excluded.count;
+  update tournament_entries e set size = greatest(e.size, (select count(*) from members x where x.group_id = e.group_id and x.status = 'active'))
+    where e.week = w and exists (select 1 from members m where m.group_id = e.group_id and m.user_id = new.user_id and m.status = 'active');
+  return new;
+end $$;
+
+-- Places are counted inside each division.
+create or replace function public.tournament_ranks(p_week date)
+returns table (group_id uuid, points bigint, kahf bigint, place bigint, big boolean)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with t as (select p.group_id as gid, p.points as pts, p.kahf as k,
+      greatest(e.size, (select count(distinct s.user_id) from tournament_scores s where s.week = p_week and s.group_id = p.group_id)) > 25 as big
+    from tournament_places(p_week) p join tournament_entries e on e.week = p_week and e.group_id = p.group_id)
+  select gid, pts, k, rank() over (partition by t.big order by pts desc), t.big from t
+$$;
+
+create or replace function public.tournament_divisions(p_week date)
+returns table (group_id uuid, name text, points bigint, kahf bigint, place bigint, is_mine boolean, big boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with r as (
+    select p.group_id, g.name, p.points, p.kahf, p.place,
+      exists (select 1 from members m where m.group_id = p.group_id and m.user_id = auth.uid() and m.status = 'active') as mine, p.big
+    from tournament_ranks(p_week) p join groups g on g.id = p.group_id)
+  select * from r where r.place <= 20 or r.mine order by r.big, r.place, r.name limit 80
+$$;
+
+create or replace function public.tournament_badges(p_group uuid) returns table (week date, place bigint)
+language sql security definer set search_path = public, pg_temp as $$
+  select e.week, p.place from tournament_entries e cross join lateral tournament_ranks(e.week) p, tournament_window() t
+  where e.group_id = p_group and p.group_id = e.group_id and e.week <= t.done and p.place <= 3 and p.points > 0
+  order by e.week desc
+$$;
+
+revoke execute on function public.member_limit(uuid), public.keep_tournament_score(), public.tournament_ranks(date) from public, anon, authenticated;
+revoke execute on function public.join_tournament(uuid), public.tournament_divisions(date), public.tournament_badges(uuid) from public, anon;
+grant execute on function public.join_tournament(uuid), public.tournament_divisions(date), public.tournament_badges(uuid) to authenticated;

@@ -11,7 +11,8 @@ export const db: SupabaseClient | null = url && key ? createClient(url, key, { a
 
 export type Group = { id: string; name: string; type: string; code: string; role: string; status: string; approval: boolean; versus: boolean; members: number; categories: Cat[] };
 // total is null when that member hides it. place, hidden and group_total arrive after supabase/update.sql.
-export const GROUP_LIMIT = 50; // Also enforced in supabase/update.sql.
+// A group takes 25 members, and 50 from level 5. Also enforced in supabase/update.sql.
+export const memberLimit = (level?: number) => ((level ?? 1) >= 5 ? 50 : 25);
 export type Row = { user_id: string; name: string; total: number | null; is_me: boolean; role: string; place?: number; hidden?: boolean; group_total?: number };
 export type Milestone = { title: string; category: string; target: number; done: number; mine: number };
 
