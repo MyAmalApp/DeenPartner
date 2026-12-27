@@ -7,6 +7,7 @@ import { toggle, useApp, Worship as W } from '../store';
 import { F } from '../theme';
 import Hifz from './Hifz';
 import LockCounter from './LockCounter';
+import VoiceCounter from './VoiceCounter';
 import { Bar, Card, Check, Chip, Icon, Select, T, Tap } from '../ui';
 
 const digits = (v: string) => v.replace(/[০-৯]/g, c => String('০১২৩৪৫৬৭৮৯'.indexOf(c))).replace(/\D/g, '');
@@ -16,7 +17,7 @@ export const useField = () => {
 };
 
 // Typed numbers are confirmed with a promise before they are added.
-function Pledge({ amount, onYes, onNo }: { amount: number; onYes: () => void; onNo: () => void }) {
+export function Pledge({ amount, onYes, onNo }: { amount: number; onYes: () => void; onNo: () => void }) {
   const { c, t } = useApp();
   return (
     <View style={{ gap: 10, padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: c.gold }}>
@@ -88,6 +89,7 @@ function Counter({ group }: { group: Group }) {
         </View>
         {pledge > 0 && <Pledge amount={pledge} onYes={() => { add(pledge); setPledge(0); setCustom(''); }} onNo={() => setPledge(0)} />}
       </Card>
+      <VoiceCounter key={`voice-${id}`} onAdd={add} />
       <LockCounter key={id} id={id} label={ph[data.lang]} count={count} />
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T w="black">{t('target')}</T><T w="bold" color={c.gold}>{count}/{target}</T></View>

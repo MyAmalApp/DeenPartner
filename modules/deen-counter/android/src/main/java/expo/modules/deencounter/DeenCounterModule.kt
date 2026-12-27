@@ -1,12 +1,21 @@
 package expo.modules.deencounter
 
 import android.content.Intent
+import android.view.WindowManager
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class DeenCounterModule : Module() {
   private val context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
+  private fun keepScreenOn(on: Boolean) {
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
 
   override fun definition() = ModuleDefinition {
     Name("DeenCounter")
@@ -30,5 +39,19 @@ class DeenCounterModule : Module() {
     Function("running") { CounterStore.id(context) }
     Function("volume") { CounterStore.volume(context) }
     Function("take") { CounterStore.take(context) }
+
+    // Voice counting runs only while the app is in front, with the screen kept on.
+    Function("startVoice") {
+      val started = VoiceCounter.start()
+      if (started) keepScreenOn(true)
+      started
+    }
+    Function("voiceCount") { VoiceCounter.count }
+    Function("stopVoice") {
+      keepScreenOn(false)
+      VoiceCounter.stop()
+    }
+    OnActivityEntersBackground { VoiceCounter.stop() }
+    OnDestroy { VoiceCounter.stop() }
   }
 }

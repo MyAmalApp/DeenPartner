@@ -11,6 +11,10 @@ type Native = {
   running(): string;
   volume(): boolean;
   take(): string;
+  // Missing in app versions built before voice counting.
+  startVoice?(): boolean;
+  voiceCount?(): number;
+  stopVoice?(): number;
 };
 // Only in the installed Android app. In a browser this is null and the option is not shown.
 export const lockCounter = requireOptionalNativeModule<Native>('DeenCounter');
@@ -18,6 +22,11 @@ export const lockCounter = requireOptionalNativeModule<Native>('DeenCounter');
 export async function allowNotifications() {
   if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return true;
   return (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)) === 'granted';
+}
+
+export async function allowMicrophone() {
+  if (Platform.OS !== 'android') return false;
+  return (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) === 'granted';
 }
 
 // Moves counts made on the lock screen into the app's own records.

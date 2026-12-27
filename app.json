@@ -15,7 +15,7 @@
         "foregroundImage": "./assets/adaptive.png",
         "backgroundColor": "#0F5C46"
       },
-      "versionCode": 3
+      "versionCode": 4
     },
     "plugins": [
       "expo-status-bar",
