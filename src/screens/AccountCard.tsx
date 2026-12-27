@@ -6,7 +6,7 @@ import { initial, useApp } from '../store';
 import { Card, Chip, T } from '../ui';
 
 export default function AccountCard() {
-  const { c, t, data, update, me, refreshMe, authError } = useApp();
+  const { c, t, data, update, replace, me, refreshMe, authError } = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(authError === 'taken' ? '' : authError);
   const [conflict, setConflict] = useState(authError === 'taken');
@@ -31,7 +31,7 @@ export default function AccountCard() {
   const use = () => run(async () => {
     if (!(await google(false))) return;
     const a = await account();
-    if (a) { const next = restore(data, a); update(() => next); await sync(next); }
+    if (a) { const next = restore(data, a); replace(() => next); await sync(next); }
     setConflict(false); await refreshMe();
   });
   return (

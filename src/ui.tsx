@@ -61,13 +61,13 @@ export function Check({ label, sub, on, onPress, onRemove, last }: { label: stri
   );
 }
 // A drop-down: shows only the chosen option until it is opened.
-export function Select<K extends string>({ label, value, options, onChange, search, placeholder }: { label: string; value: K; options: { id: K; name: string }[]; onChange: (id: K) => void; search?: string; placeholder?: string }) {
+export function Select<K extends string>({ label, value, options, onChange, search, placeholder, anywhere }: { label: string; value: K; options: { id: K; name: string }[]; onChange: (id: K) => void; search?: string; placeholder?: string; anywhere?: boolean }) {
   const { c } = useApp();
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState('');
   const chosen = options.find(o => o.id === value)?.name ?? '';
   // Long lists get a search box; typing narrows them.
-  const shown = search ? options.filter(o => o.name.toLowerCase().startsWith(find.trim().toLowerCase())) : options;
+  const shown = search ? options.filter(o => { const name = o.name.toLowerCase(), q = find.trim().toLowerCase(); return anywhere ? name.includes(q) : name.startsWith(q); }) : options;
   return (
     <View style={{ flexGrow: 1, minWidth: 140, gap: 6 }}>
       <T size={11} w="bold" color={c.muted}>{label}</T>

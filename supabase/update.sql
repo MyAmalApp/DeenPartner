@@ -947,3 +947,36 @@ declare due boolean; begin
 end $$;
 revoke execute on function public.mark_seen(), public.delete_idle_guests(), public.my_account() from public, anon, authenticated;
 grant execute on function public.my_account() to authenticated;
+
+-- Friday Challenge points: dhikr 1 each, an ayah 10, a Quran page 100 (reading entered both ways counts once,
+-- by the larger), Surah Al-Kahf 2000.
+create or replace function public.keep_tournament_score() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare w date; live boolean; d int; begin
+  select t.week, t.open into w, live from tournament_window() t;
+  if not live or new.day < w - 1 or new.day > w or new.category not in ('istighfar','durood','zikr','quran','ayahs') then return new; end if;
+  d := new.count - (case when tg_op = 'UPDATE' then old.count else 0 end);
+  if d = 0 then return new; end if;
+  insert into tournament_scores as s (week, group_id, user_id, category, count)
+  select w, e.group_id, new.user_id, new.category, d from tournament_entries e
+    join members m on m.group_id = e.group_id and m.user_id = new.user_id and m.status = 'active' where e.week = w
+  on conflict (week, group_id, user_id, category) do update set count = s.count + excluded.count;
+  return new;
+end $$;
+
+create or replace function public.tournament_places(p_week date)
+returns table (group_id uuid, points bigint, kahf bigint, place bigint)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with person as (
+    select s.group_id as gid, s.user_id,
+      coalesce(sum(greatest(s.count, 0)) filter (where s.category in ('istighfar','durood','zikr')), 0)
+      + greatest(coalesce(sum(greatest(s.count, 0)) filter (where s.category = 'quran'), 0) * 100,
+                 coalesce(sum(greatest(s.count, 0)) filter (where s.category = 'ayahs'), 0) * 10)
+      + coalesce(max(least(s.count, 1)) filter (where s.category = 'kahf'), 0) * 2000 as pts,
+      coalesce(max(s.count) filter (where s.category = 'kahf'), 0) > 0 as read_kahf
+    from tournament_scores s where s.week = p_week group by s.group_id, s.user_id),
+  p as (
+    select e.group_id as gid, coalesce(sum(x.pts), 0)::bigint as pts, count(*) filter (where x.read_kahf) as k
+    from tournament_entries e left join person x on x.gid = e.group_id where e.week = p_week group by e.group_id)
+  select gid, pts, k, rank() over (order by pts desc) from p
+$$;
+revoke execute on function public.keep_tournament_score(), public.tournament_places(date) from public, anon, authenticated;

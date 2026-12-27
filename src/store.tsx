@@ -1,5 +1,6 @@
 import type { useInbox } from './inbox';
 import type { Who } from './auth';
+import { record, Week } from './friday';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -10,8 +11,8 @@ import type { Colors } from './theme';
 
 export type Task = { id: string; title: string; time?: string };
 export type Day = { counts: Record<string, number>; log: { id: string; n: number }[]; prayers: string[]; tasks: Task[]; done: string[]; note: string; pages: number; ayahs: number; nafl: number; fast: boolean; deeds: string[] };
-export type Data = { lang: Lang; dark: boolean; targets: Record<string, number>; quran: { surah: number; ayah: number }; routines: Task[]; name: string; place?: { country: string; district: string }; hidden?: string[]; friends: Friend[]; hifz: { surah: Record<string, number>; juz: Record<string, number> }; days: Record<string, Day> };
-export type Tab = 'home' | 'worship' | 'planner' | 'community' | 'profile' | 'deeds' | 'board';
+export type Data = { lang: Lang; dark: boolean; targets: Record<string, number>; quran: { surah: number; ayah: number }; routines: Task[]; name: string; place?: { country: string; district: string }; hidden?: string[]; friends: Friend[]; hifz: { surah: Record<string, number>; juz: Record<string, number> }; days: Record<string, Day>; friday?: Record<string, Week> };
+export type Tab = 'home' | 'worship' | 'planner' | 'community' | 'profile' | 'deeds' | 'board' | 'friday';
 export type Worship = 'istighfar' | 'durood' | 'zikr' | 'quran' | 'salah';
 
 export const emptyDay = (): Day => ({ counts: {}, log: [], prayers: [], tasks: [], done: [], note: '', pages: 0, ayahs: 0, nafl: 0, fast: false, deeds: [] });
@@ -45,13 +46,16 @@ export function useStore() {
   }, []);
   // Save only after loading, so existing records are never overwritten by an empty state.
   useEffect(() => { if (data) AsyncStorage.setItem(KEY, JSON.stringify(data)).catch(() => {}); }, [data]);
-  const update = (fn: (d: Data) => Data) => setData(d => (d ? fn(d) : d));
+  // Every change passes here, so anything counted while the Friday Challenge is open is noted.
+  const update = (fn: (d: Data) => Data) => setData(d => (d ? record(d, fn(d)) : d));
+  // Records brought from an account are not new counting.
+  const replace = (fn: (d: Data) => Data) => setData(d => (d ? fn(d) : d));
   const updateDay = (fn: (d: Day) => Day, key?: string) => {
     const k = key ?? dayKey();
     setToday(dayKey());
     update(d => ({ ...d, days: { ...d.days, [k]: fn({ ...emptyDay(), ...d.days[k] }) } }));
   };
-  return { data, today, update, updateDay };
+  return { data, today, update, replace, updateDay };
 }
 
 type Ctx = Omit<ReturnType<typeof useStore>, 'data'> & { data: Data; day: Day; t: (k: Key) => string; c: Colors; go: (tab: Tab, w?: Worship) => void; section: Worship; group: Group | null; openGroup: (g: Group | null) => void; back: () => void; onBack: { current: null | (() => boolean) }; inbox: ReturnType<typeof useInbox>; me: Who; refreshMe: () => Promise<void>; authError: string };

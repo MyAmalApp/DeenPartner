@@ -26,7 +26,7 @@ export function PlaceFields({ country, district, onChange }: { country: string; 
 
 // Shown once. Everyone is ranked, so people are told what others will see before they start.
 export default function Welcome() {
-  const { c, t, data, update, me, refreshMe, authError } = useApp();
+  const { c, t, data, update, replace, me, refreshMe, authError } = useApp();
   const field = useField();
   const inset = useSafeAreaInsets();
   const [name, setName] = useState(data.name);
@@ -43,7 +43,7 @@ export default function Welcome() {
       if (await google(false)) {
         await refreshMe();
         const a = await account();
-        if (a) { setName(a.name); update(d => restore(d, a)); }
+        if (a) { setName(a.name); replace(d => restore(d, a)); }
       }
     } catch (e) { const m = (e as Error).message; setError(taken(m) ? t('googleTaken') : m); }
     setBusy(false);

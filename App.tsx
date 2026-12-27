@@ -16,6 +16,7 @@ import { tr } from './src/i18n';
 import Home from './src/screens/Home';
 import WorshipScreen from './src/screens/Worship';
 import Planner from './src/screens/Planner';
+import FridayChallenge from './src/screens/FridayChallenge';
 import Compete from './src/screens/Compete';
 import Leaderboard from './src/screens/Leaderboard';
 import { Deeds, Profile } from './src/screens/Other';
@@ -25,8 +26,8 @@ import { AppContext, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship } 
 import { darkColors, light } from './src/theme';
 import { Icon, IconName, T, Tap } from './src/ui';
 
-const SCREENS = { home: Home, worship: WorshipScreen, planner: Planner, community: Compete, board: Leaderboard, profile: Profile, deeds: Deeds };
-const TABS: [Exclude<Tab, 'deeds'>, IconName, IconName][] = [
+const SCREENS = { home: Home, worship: WorshipScreen, planner: Planner, community: Compete, board: Leaderboard, friday: FridayChallenge, profile: Profile, deeds: Deeds };
+const TABS: [Exclude<Tab, 'deeds' | 'friday'>, IconName, IconName][] = [
   ['home', 'home-outline', 'home'], ['worship', 'moon-waning-crescent', 'moon-waning-crescent'], 
   ['community', 'sword-cross', 'sword-cross'], ['board', 'trophy-outline', 'trophy'], ['profile', 'account-circle-outline', 'account-circle'],
 ];
@@ -62,7 +63,7 @@ function Shell({ tab }: { tab: Tab }) {
       </KeyboardAvoidingView>
       <View style={{ flexDirection: 'row', backgroundColor: c.card, borderTopWidth: 1, borderColor: c.line, paddingTop: 8, paddingBottom: Math.max(8, inset.bottom) }}>
         {TABS.map(([id, off, on]) => {
-          const sel = id === tab || (id === 'home' && (tab === 'deeds' || tab === 'planner'));
+          const sel = id === tab || (id === 'community' && tab === 'friday') || (id === 'home' && (tab === 'deeds' || tab === 'planner'));
           return (
             <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: sel }} label={t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)} onPress={() => go(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
               <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16, backgroundColor: sel ? c.soft : 'transparent' }}><Icon name={sel ? on : off} size={23} color={sel ? c.green : c.muted} /></View>
@@ -105,7 +106,7 @@ export default function App() {
       // This call also marks the account as in use. A guest has one phone, so only a Google account,
       // a sign-in that just happened, or a phone with no profile yet takes numbers from the database.
       const a = await account();
-      if (a && (back || now.google || !data?.place)) store.update(d => restore(d, a));
+      if (a && (back || now.google || !data?.place)) store.replace(d => restore(d, a));
     })().catch(() => {}).finally(() => setReady(true));
   }, [loaded]);
   useLockCounts(!!data, store.update);
