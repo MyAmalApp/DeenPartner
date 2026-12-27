@@ -24,6 +24,8 @@ class CounterActivity : Activity() {
   // Also picks up counts made with the volume buttons while the screen was off.
   private val refresh = object : Runnable {
     override fun run() {
+      // Closed from the notification.
+      if (CounterStore.id(this@CounterActivity).isEmpty()) return finish()
       draw()
       handler.postDelayed(this, 500)
     }

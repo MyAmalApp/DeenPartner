@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { allowNotifications, lockCounter } from '../lockCounter';
 import { useApp } from '../store';
 import { Card, Chip, T } from '../ui';
@@ -9,6 +10,11 @@ export default function LockCounter({ id, label, count }: { id: string; label: s
   const [volume, setVolume] = useState(() => lockCounter?.volume() ?? false);
   const [denied, setDenied] = useState(false);
   const on = running === id;
+  // The counter can also be closed from its notification.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') setRunning(lockCounter?.running() ?? ''); });
+    return () => sub.remove();
+  }, []);
   useEffect(() => { if (on) lockCounter?.setBase(id, count); }, [on, id, count]);
   if (!lockCounter) return null;
   const start = async (useVolume: boolean) => {

@@ -24,6 +24,13 @@ class CounterService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == CLOSE) {
+      // Counts already made stay saved until the app takes them.
+      CounterStore.clearId(this)
+      stopForeground(STOP_FOREGROUND_REMOVE)
+      stopSelf()
+      return START_NOT_STICKY
+    }
     if (CounterStore.id(this).isEmpty()) {
       stopSelf()
       return START_NOT_STICKY
@@ -63,18 +70,24 @@ class CounterService : Service() {
   private fun notification(): Notification {
     val open = Intent(this, CounterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val builder = Notification.Builder(this, CHANNEL)
-      .setSmallIcon(applicationInfo.icon)
+      .setSmallIcon(smallIcon())
       .setContentTitle("${CounterStore.label(this)}: ${CounterStore.total(this)}")
       .setContentText(if (CounterStore.volume(this)) "Volume buttons +1" else "DeenPartner")
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
-      // Android shows at most three buttons, so the counter is turned off from inside the app.
+      // Android shows at most three buttons. −1 is on the counter screen.
       .addAction(button("+1", ADD, 1, 1))
       .addAction(button("+33", ADD, 33, 2))
-      .addAction(button("−1", ADD, -1, 3))
+      .addAction(button("✕ Close", CLOSE, 0, 4))
     builder.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
     return builder.build()
+  }
+
+  // The status bar draws only the shape of an icon, so the app icon would be a plain square.
+  private fun smallIcon(): Int {
+    val own = resources.getIdentifier("deen_note", "drawable", packageName)
+    return if (own != 0) own else applicationInfo.icon
   }
 
   private fun show() {
@@ -92,6 +105,7 @@ class CounterService : Service() {
 
   companion object {
     const val ADD = "deen.ADD"
+    const val CLOSE = "deen.CLOSE"
     private const val CHANNEL = "deen_counter"
     private const val NOTE = 3301
 
