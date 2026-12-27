@@ -6,9 +6,9 @@ import { Card, Chip, T } from '../ui';
 import { useField } from './Worship';
 import { useAction } from './Groups';
 import type { Friend } from './Friends';
+import { GroupInfo, kindKey, LevelBadge, useCards } from './GroupCard';
 
 type Found = { id: string; name: string; type: string; code: string; members: number; friends: number; district: string | null; approval: boolean };
-const KIND = { family: 'gFamily', friends: 'gFriends', community: 'gCommunity' } as const;
 
 // Group search, suggestions and invites. All of it needs supabase/update.sql.
 export function useFind(name: string, onJoined: () => Promise<void>) {
@@ -42,6 +42,8 @@ export function useFind(name: string, onJoined: () => Promise<void>) {
 export function FindGroups({ find }: { find: ReturnType<typeof useFind> }) {
   const { c, t } = useApp();
   const field = useField();
+  const [opened, setOpened] = useState('');
+  const cards = useCards(find.found.map(g => g.id), find.found);
   if (!db) return null;
   return (
     <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderColor: c.line }}>
@@ -49,20 +51,32 @@ export function FindGroups({ find }: { find: ReturnType<typeof useFind> }) {
       {find.ready === false ? <T size={12} color={c.muted}>{t('findNeedSql')}</T> : <>
         <TextInput {...field} value={find.query} onChangeText={find.setQuery} placeholder={t('searchGroups')} maxLength={40} />
         {!find.query.trim() && find.found.length > 0 && <T size={12} w="bold" color={c.goldText}>{t('suggested')}</T>}
-        {find.found.map(g => (
-          <View key={g.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
-            <View style={{ flexGrow: 1, minWidth: 160, gap: 2 }}>
-              <T w="black">{g.name}</T>
-              <T size={12} color={c.muted}>{t(KIND[g.type as 'family'])} · {g.members}/{GROUP_LIMIT} {t('membersWord')}{g.district ? ` · ${g.district}` : ''}</T>
-              <T size={12} color={c.muted}>{t(g.approval ? 'joinAsk' : 'joinOpen')}</T>
-              {g.friends > 0 && <T size={12} w="bold" color={c.green}>{g.friends} {t('friendsThere')}</T>}
-              <T selectable size={13} w="black" style={{ letterSpacing: 2 }}>{g.code}</T>
+        {find.found.map(g => {
+          const info = cards[g.id], shown = opened === g.id;
+          return (
+            <View key={g.id} style={{ gap: 10, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {!!info && <LevelBadge level={info.level} />}
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T w="black">{g.name}</T>
+                  <T size={12} color={c.muted}>{t(kindKey(g.type))} · {g.members}/{GROUP_LIMIT} {t('membersWord')}{g.district ? ` · ${g.district}` : ''}</T>
+                  <T size={12} color={c.muted}>{t(g.approval ? 'joinAsk' : 'joinOpen')}</T>
+                  {g.friends > 0 && <T size={12} w="bold" color={c.green}>{g.friends} {t('friendsThere')}</T>}
+                </View>
+              </View>
+              {shown && <>
+                {!!info && <GroupInfo info={info} bare />}
+                <T selectable size={13} w="black" style={{ letterSpacing: 2 }}>{g.code}</T>
+              </>}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><Chip grow label={t(shown ? 'hideDetails' : 'viewDetails')} onPress={() => setOpened(shown ? '' : g.id)} /></View>
+                <View style={{ flex: 1 }}>{g.members >= GROUP_LIMIT
+                  ? <T size={12} w="black" color={c.goldText}>{t('full')}</T>
+                  : <Chip grow label={find.busy ? '…' : t(g.approval ? 'askJoin' : 'join')} on onPress={() => find.act('join_group', { p_code: g.code })} />}</View>
+              </View>
             </View>
-            {g.members >= GROUP_LIMIT
-              ? <T size={12} w="black" color={c.goldText}>{t('full')}</T>
-              : <Chip label={find.busy ? '…' : t(g.approval ? 'askJoin' : 'join')} on onPress={() => find.act('join_group', { p_code: g.code })} />}
-          </View>
-        ))}
+          );
+        })}
         {find.ready && !find.found.length && <T size={12} color={c.muted}>{t('noGroups')}</T>}
       </>}
       {!!find.error && <T w="bold" color={c.goldText}>{find.error}</T>}

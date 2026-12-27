@@ -736,3 +736,70 @@ $$;
 revoke execute on function public.tournament_clock(), public.tournament_window(), public.keep_tournament_score(), public.tournament_places(date) from public, anon, authenticated;
 revoke execute on function public.tournament_state(), public.join_tournament(uuid), public.set_kahf(boolean), public.tournament_board(date), public.tournament_badges(uuid) from public, anon;
 grant execute on function public.tournament_state(), public.join_tournament(uuid), public.set_kahf(boolean), public.tournament_board(date), public.tournament_badges(uuid) to authenticated;
+
+-- One kind of group. Family, friends or community is a label inside it, each group has a
+-- short description, and a level that grows with what its members count.
+alter table public.groups add column if not exists description text not null default '';
+
+-- 1 point for each dhikr or ayah, 10 for a Quran page, since the group opened.
+create or replace function public.group_points(p_group uuid) returns bigint language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(sum(case when category = 'quran' then count * 10 else count end), 0)::bigint from group_history where group_id = p_group
+$$;
+-- Level L starts at 500 x L x (L-1) points: 1,000 for level 2, 3,000 for level 3, 10,000 for level 5. 50 is the highest.
+create or replace function public.points_level(p bigint) returns int language sql immutable set search_path = public, pg_temp as $$
+  select least(50, floor((1 + sqrt(1 + greatest(p, 0) / 125.0)) / 2))::int
+$$;
+
+create or replace function public.group_cards(p_ids uuid[])
+returns table (id uuid, name text, type text, description text, level int, points bigint, members bigint, approval boolean, district text)
+language sql security definer set search_path = public, pg_temp as $$
+  -- Outsiders get the level only: the exact total follows the group's own record setting.
+  select g.id, g.name, g.type, g.description, points_level(x.pts),
+    case when exists (select 1 from members m where m.group_id = g.id and m.user_id = auth.uid() and m.status = 'active') then x.pts end,
+    (select count(*) from members m where m.group_id = g.id and m.status = 'active'), g.approval, a.district
+  from groups g
+  cross join lateral (select group_points(g.id) as pts) x
+  left join lateral (select pp.district from members m join public_players pp on pp.user_id = m.user_id
+    where m.group_id = g.id and m.role = 'admin' and m.status = 'active' order by m.joined_at limit 1) a on true
+  where g.id = any(p_ids[1:60]) and exists (select 1 from profiles where profiles.id = auth.uid())
+$$;
+
+create or replace function public.set_group_info(p_group uuid, p_type text, p_description text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  if p_type not in ('family','friends','community') then raise exception 'Unknown group type'; end if;
+  update groups set type = p_type, description = left(trim(coalesce(p_description, '')), 150) where id = p_group;
+end $$;
+
+-- Every group in one ranking. p_type '' means all types. (group_ranking stays for older app versions.)
+create or replace function public.group_ranks(p_type text, p_scope text, p_category text, p_from date)
+returns table (id uuid, name text, total bigint, members bigint, is_mine boolean, district text, country text, place bigint, type text, level int)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  listed as (
+    select g.id, g.name, g.type, p.district, p.country from groups g
+    left join lateral (select pp.district, pp.country from members m join public_players pp on pp.user_id = m.user_id
+      where m.group_id = g.id and m.role = 'admin' and m.status = 'active' order by m.joined_at limit 1) p on true
+    where (p_type = '' or g.type = p_type) and p_category = any(g.categories)
+      and (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))),
+  scores as (
+    select l.id, l.name, l.type, l.district, l.country,
+      coalesce((select sum(h.count)
+        from group_history h where h.group_id = l.id and h.category = p_category and h.day >= greatest(p_from, current_date - 31)), 0)::bigint as total,
+      count(distinct m.user_id) as members, bool_or(p_category = any(f.hidden)) as hid,
+      exists (select 1 from members x where x.group_id = l.id and x.user_id = auth.uid() and x.status = 'active') as mine
+    from listed l join members m on m.group_id = l.id and m.status = 'active' join profiles f on f.id = m.user_id
+    group by l.id, l.name, l.type, l.district, l.country),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s),
+  top as (select * from ranked order by place, name limit 50)
+  -- A group of one would give away that person's hidden number.
+  select r.id, r.name, case when r.members = 1 and r.hid and not r.mine then null else r.total end, r.members, r.mine, r.district, r.country, r.place,
+    r.type, points_level(group_points(r.id))
+  from top r order by r.place, r.name
+$$;
+
+revoke execute on function public.group_points(uuid), public.points_level(bigint) from public, anon, authenticated;
+revoke execute on function public.group_cards(uuid[]), public.set_group_info(uuid, text, text), public.group_ranks(text, text, text, date) from public, anon;
+grant execute on function public.group_cards(uuid[]), public.set_group_info(uuid, text, text), public.group_ranks(text, text, text, date) to authenticated;

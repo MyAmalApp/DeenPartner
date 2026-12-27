@@ -11,21 +11,22 @@ import { db, Group, groupRanking, hasSession, Row, rpc, sync } from '../api';
 import { Entry, Pane, Ranks } from './Board';
 import GroupRecord from './GroupRecord';
 import PersonRecord from './PersonRecord';
+import { KINDS, kindKey } from './GroupCard';
 
-const TYPES = ['individual', 'group', 'family'] as const;
-const TYPE_KEY = { individual: 'individual', group: 'groupRank', family: 'familyRank' } as const;
+const TYPES = ['individual', 'group'] as const;
+const TYPE_KEY = { individual: 'individual', group: 'groupRank' } as const;
 type Type = (typeof TYPES)[number];
 type Where = 'world' | 'country' | 'district';
 const WHERE = [['world', 'global'], ['country', 'country'], ['district', 'city']] as const;
 // Remembered while the app is open, so Back from counting returns to the same list.
-const last = { type: 'individual' as Type, person: 'friends', group: 'world', family: 'world', cat: 0, period: 2 };
+const last = { type: 'individual' as Type, person: 'friends', group: 'world', kind: '', cat: 0, period: 2 };
 
 // The database sends the place. The count is only for a database without the update SQL.
 const place = (all: { total: number | null }[], r: { total: number | null; place?: number }) => Number(r.place ?? all.filter(x => Number(x.total) > Number(r.total)).length + 1);
 const score = (n: number | null) => (n === null ? null : Number(n));
 
-// Ranking between groups (or families), or between the members of one of yours.
-function TeamPane({ family, where, setWhere, cat, period, filters, onCount }: { family: boolean; where: string; setWhere: (w: string) => void; cat: number; period: number; filters: ReactNode; onCount: () => void }) {
+// Ranking between groups, or between the members of one of yours.
+function TeamPane({ kind, setKind, where, setWhere, cat, period, filters, onCount }: { kind: string; setKind: (k: string) => void; where: string; setWhere: (w: string) => void; cat: number; period: number; filters: ReactNode; onCount: () => void }) {
   const { c, t, data } = useApp();
   const { error, run } = useAction();
   const [groups, setGroups] = useState<Group[]>([]);
@@ -39,7 +40,6 @@ function TeamPane({ family, where, setWhere, cat, period, filters, onCount }: { 
     onBack.current = () => { setViewing(''); return true; };
     return () => { onBack.current = null; };
   }, [viewing, onBack]);
-  const mine = groups.filter(g => (g.type === 'family') === family);
   const area = WHERE.find(w => w[0] === where)?.[0];
   const load = useCallback(() => run(async () => {
     if (!(await hasSession())) return setLoaded(true);
@@ -51,14 +51,14 @@ function TeamPane({ family, where, setWhere, cat, period, filters, onCount }: { 
       const sum = Number(rows[0]?.group_total ?? rows.reduce((a, r) => a + Number(r.total), 0));
       setEntries(rows.map(r => ({ key: r.user_id, name: r.name, sub: sum && r.total !== null ? `${Math.round((Number(r.total) / sum) * 100)}% ${t('ofTotal')}` : undefined, score: score(r.total), me: r.is_me, rank: place(rows, r) })));
     } else {
-      const rows = await groupRanking(family, area, args);
-      setEntries(rows.map((r, i) => ({ key: `${i}`, name: r.name, sub: [r.district, `${r.members} ${t('membersWord')}`].filter(Boolean).join(' · '), score: score(r.total), me: r.is_mine, team: true, rank: place(rows, r),
+      const rows = await groupRanking(kind, area, args);
+      setEntries(rows.map((r, i) => ({ key: `${i}`, name: r.name, sub: [r.level ? `${t('levelWord')} ${r.level}` : '', r.type ? t(kindKey(r.type)) : '', r.district, `${r.members} ${t('membersWord')}`].filter(Boolean).join(' · '), score: score(r.total), me: r.is_mine, team: true, rank: place(rows, r),
         action: r.id ? <Tap label={`View ${r.name}`} onPress={() => setViewing(r.id!)} style={{ padding: 4 }}><Icon name="eye-outline" size={20} color={c.muted} /></Tap> : undefined })));
     }
     setLoaded(true);
-  }), [run, data, cat, period, where, area, family]);
+  }), [run, data, cat, period, where, area, kind]);
   useEffect(() => { load(); }, [load]);
-  const options = [...WHERE.map(([id, key]) => ({ id: id as string, name: t(key) })), ...mine.map(g => ({ id: g.id, name: `${t('membersOf')}: ${g.name}` }))];
+  const options = [...WHERE.map(([id, key]) => ({ id: id as string, name: t(key) })), ...groups.map(g => ({ id: g.id, name: `${t('membersOf')}: ${g.name}` }))];
   if (viewing) return (
     <Pane onCount={onCount}>
       <Chip label={t('back')} onPress={() => setViewing('')} />
@@ -67,13 +67,16 @@ function TeamPane({ family, where, setWhere, cat, period, filters, onCount }: { 
   );
   return (
     <Pane pinned={entries.find(e => e.me)} onCount={onCount}>
-      <View style={{ flexDirection: 'row' }}><Select label={t('area')} value={where} options={options} onChange={w => { setEntries([]); setLoaded(false); setWhere(w); }} /></View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
+        <Select label={t('area')} value={where} options={options} onChange={w => { setEntries([]); setLoaded(false); setWhere(w); }} />
+        {!!area && <Select label={t('groupKind')} value={kind} options={[{ id: '', name: t('allTypes') }, ...KINDS.map(x => ({ id: x as string, name: t(kindKey(x)) }))]} onChange={k => { setEntries([]); setLoaded(false); setKind(k); }} />}
+      </View>
       {filters}
       {!db && <T size={12} color={c.goldText}>{t('testMode')}</T>}
       {!!error && <T w="bold" color={c.goldText}>{error}</T>}
-      {!error && loaded && entries.length === 0 && <T color={c.muted}>{t(family ? 'noFamily' : 'noVersus')}</T>}
+      {!error && loaded && entries.length === 0 && <T color={c.muted}>{t('noVersus')}</T>}
       <Ranks entries={entries} />
-      {area && <T size={12} color={c.muted}>{t(family ? 'familyHow' : 'groupHow')} {t('monthlyNote')}</T>}
+      {area && <T size={12} color={c.muted}>{t('groupHow')} {t('monthlyNote')}</T>}
     </Pane>
   );
 }
@@ -108,10 +111,10 @@ export default function Leaderboard() {
   const [type, setType] = useState(last.type);
   const [person, setPerson] = useState(last.person);
   const [groupWhere, setGroupWhere] = useState(last.group);
-  const [familyWhere, setFamilyWhere] = useState(last.family);
+  const [kind, setKind] = useState(last.kind);
   const [cat, setCat] = useState(last.cat);
   const [period, setPeriod] = useState(last.period);
-  Object.assign(last, { type, person, group: groupWhere, family: familyWhere, cat, period });
+  Object.assign(last, { type, person, group: groupWhere, kind, cat, period });
   const [removing, setRemoving] = useState('');
   const friends = useFriends();
   const [viewing, setViewing] = useState('');
@@ -191,8 +194,7 @@ export default function Leaderboard() {
       {type === 'individual' && !viewing && person !== 'friends' && (
         <Public key={person} scope={person as Where} cat={cat} period={period} filters={<>{personSelect}{filters}</>} onCount={count} onView={setViewing} />
       )}
-      {type === 'group' && <TeamPane key="group" family={false} where={groupWhere} setWhere={setGroupWhere} cat={cat} period={period} filters={filters} onCount={count} />}
-      {type === 'family' && <TeamPane key="family" family where={familyWhere} setWhere={setFamilyWhere} cat={cat} period={period} filters={filters} onCount={count} />}
+      {type === 'group' && <TeamPane kind={kind} setKind={setKind} where={groupWhere} setWhere={setGroupWhere} cat={cat} period={period} filters={filters} onCount={count} />}
     </View>
   );
 }

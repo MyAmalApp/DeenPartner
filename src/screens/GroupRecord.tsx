@@ -6,6 +6,7 @@ import { useApp } from '../store';
 import { Card, Chip, T } from '../ui';
 import { from, useAction } from './Groups';
 import { MEDAL } from './Tournament';
+import { GroupInfo, useCards } from './GroupCard';
 
 type Line = { name: string; members: number; since: string | null; category: Cat; this_month: number | null; best: number | null; best_month: string | null; total: number | null; code: string; approval: boolean; joined: boolean; shown: boolean; admin: boolean };
 const num = (n: number | null) => (n === null ? '🔒' : Number(n).toLocaleString('en-US'));
@@ -25,8 +26,10 @@ export default function GroupRecord({ id }: { id: string }) {
   const [badges, setBadges] = useState<{ week: string; place: number }[]>([]);
   useEffect(() => { rpc<{ week: string; place: number }[]>('tournament_badges', { p_group: id }).then(setBadges, () => {}); }, [id]);
   const head = lines?.[0];
+  const info = useCards([id], asked)[id];
   return (
     <Card>
+      {!!info && <GroupInfo info={info} />}
       <T w="black">{t('record')}{head ? ` · ${head.name}` : ''}</T>
       {head && <T size={12} color={c.muted}>{head.members} {t('membersWord')}{head.since ? ` · ${t('openedOn')} ${head.since.slice(0, 10)}` : ''}</T>}
       {!!error && <T size={12} color={c.goldText}>{error}</T>}

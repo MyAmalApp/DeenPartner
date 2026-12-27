@@ -12,6 +12,7 @@ import { AddFriend } from './Friends';
 import GroupRecord from './GroupRecord';
 import { InviteFriends } from './Find';
 import { Badge } from '../inbox';
+import { KINDS, kindKey, useCards } from './GroupCard';
 
 type Versus = TeamRow;
 type Page = 'ranking' | 'goal' | 'members' | 'more';
@@ -62,7 +63,7 @@ export default function GroupRoom() {
     setRows(await rpc<Row[]>('group_board', { p_group: g.id, p_category: cat, p_from: from(period) }));
     setGoals(await rpc<Milestone[]>('group_milestones', { p_group: g.id }));
     if (admin) setPending(await rpc('pending_members', { p_group: g.id }));
-    setVersus(await groupRanking(g.type === 'family', 'world', { p_category: cat, p_from: from(2) }).catch(() => rpc<Versus[]>('group_versus', { p_category: cat, p_from: from(2) })));
+    setVersus(await groupRanking('', 'world', { p_category: cat, p_from: from(2) }).catch(() => rpc<Versus[]>('group_versus', { p_category: cat, p_from: from(2) })));
   }), [run, data, g.id, g.type, admin, cat, period]);
   useEffect(() => { load(); const timer = setInterval(load, 30000); return () => clearInterval(timer); }, [load]);
   // Back goes to the members page first, then leaves the group.
@@ -103,6 +104,17 @@ export default function GroupRoom() {
       ))}
     </View>
   );
+
+  const [detailsAt, setDetailsAt] = useState(0);
+  const info = useCards([g.id], `${detailsAt}|${rows.length}|${Number(rows[0]?.group_total ?? 0)}`)[g.id];
+  const [about, setAbout] = useState<string | null>(null);
+  const [kind, setKind] = useState(g.type);
+  const [detailsSaved, setDetailsSaved] = useState(false);
+  const saveDetails = () => run(async () => {
+    await rpc('set_group_info', { p_group: g.id, p_type: kind, p_description: about ?? info?.description ?? '' });
+    openGroup({ ...g, type: kind });
+    setDetailsSaved(true); setDetailsAt(n => n + 1);
+  });
 
   const goal = goals?.[0];
   const left = goal ? Math.max(0, goal.target - Number(goal.done)) : 0;
@@ -150,7 +162,7 @@ export default function GroupRoom() {
             <Tap label="Back" onPress={() => openGroup(null)} style={{ width: 40, height: 40, justifyContent: 'center' }}><Icon name="arrow-left" color="#fff" /></Tap>
             <View style={{ flex: 1 }}>
               <T size={19} w="black" color="#fff" numberOfLines={1}>{g.name}</T>
-              <T size={11} color="#B9D5C8">{rows.length || g.members}/{GROUP_LIMIT} {t('membersWord')}{admin ? ` · ${t('adminWord')}` : ''}</T>
+              <T size={11} color="#B9D5C8">{info ? `${t('levelWord')} ${info.level} · ` : ''}{t(kindKey(g.type))} · {rows.length || g.members}/{GROUP_LIMIT} {t('membersWord')}{admin ? ` · ${t('adminWord')}` : ''}</T>
             </View>
             <Tap label={t('refresh')} onPress={load} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={busy ? 'progress-clock' : 'refresh'} color="#fff" /></Tap>
           </View>
@@ -224,7 +236,7 @@ export default function GroupRoom() {
           {rows.length === 1 && invitation}
           {versus.length > 0 && (
             <Card>
-              <T w="black">{t(g.type === 'family' ? 'familyRank' : 'groupRank')} · {t('thisMonthCol')}</T>
+              <T w="black">{t('groupRank')} · {t('thisMonthCol')}</T>
               {versus.map((r, i) => (
                 <Tap key={i} label={`View ${r.name}`} onPress={() => setViewing(viewing === r.id ? '' : r.id ?? '')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14, backgroundColor: r.is_mine ? c.soft : 'transparent' }}>
                   <T w="bold" color={c.muted} style={{ width: 24 }}>{r.place ?? versus.filter(x => Number(x.total) > Number(r.total)).length + 1}</T>
@@ -289,6 +301,7 @@ export default function GroupRoom() {
               ))}
             </Card>
           )}
+          {!!info?.description && <Card><T style={{ lineHeight: 21 }}>{info.description}</T></Card>}
           <View style={{ flexDirection: 'row' }}><Select label={t('range')} value={PERIODS[since]} options={PERIODS.slice(0, 3).map(x => ({ id: x, name: t(x) }))} onChange={x => setSince(PERIODS.indexOf(x))} /></View>
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -326,6 +339,15 @@ export default function GroupRoom() {
         </>}
 
         {page === 'more' && <>
+          {admin && !!info && (
+            <Card>
+              <T w="black">{t('groupDetails')}</T>
+              <Select label={t('groupKind')} value={kind} options={KINDS.map(x => ({ id: x as string, name: t(kindKey(x)) }))} onChange={x => { setKind(x); setDetailsSaved(false); }} />
+              <TextInput {...field} value={about ?? info.description} onChangeText={v => { setAbout(v); setDetailsSaved(false); }} placeholder={t('aboutGroup')} maxLength={150} multiline />
+              <Chip on label={busy ? '…' : t('saveDetails')} onPress={saveDetails} />
+              {detailsSaved && <T w="bold" color={c.green}>{t('detailsSaved')}</T>}
+            </Card>
+          )}
           {admin && (
             <Card>
               <T w="black">{t('adminSettings')}</T>

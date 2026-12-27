@@ -2,7 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 type Goal = { title: string; category: string; target: number; starts: string };
-type LocalGroup = { id: string; name: string; type: string; approval: boolean; versus: boolean; categories?: string[]; goals: Goal[] };
+type LocalGroup = { id: string; name: string; type: string; description?: string; approval: boolean; versus: boolean; categories?: string[]; goals: Goal[] };
 type Activity = { day: string; category: string; count: number };
 type State = { name: string; groups: LocalGroup[]; rows: Activity[]; place?: { country: string; district: string; joined: string }; hideRecord?: boolean; tour?: { entered: string[]; kahf: boolean; base: number } };
 const KEY = 'amalora.testGroups';
@@ -24,8 +24,13 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'group_board') out = [{ user_id: 'me', name: s.name, total: sum(a.p_category, a.p_from), is_me: true, role: 'admin' }];
   else if (fn === 'pending_members' || fn === 'search_groups' || fn === 'my_invites') out = [];
   else if (fn === 'group_versus') out = s.groups.filter(g => g.versus && (g.categories?.includes(a.p_category) ?? true)).map(g => ({ name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true }));
-  else if (fn === 'group_ranking') out = s.groups.filter(g => (g.type === 'family') === a.p_family && (g.categories?.includes(a.p_category) ?? true) && (a.p_scope === 'world' || s.place))
-    .map(g => ({ id: g.id, name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true, district: s.place?.district, country: s.place?.country }));
+  else if (fn === 'set_group_info') Object.assign(group ?? {}, { type: a.p_type, description: String(a.p_description ?? '').trim().slice(0, 150) });
+  else if (fn === 'group_cards') out = s.groups.filter(g => a.p_ids.includes(g.id)).map(g => {
+    const points = s.rows.reduce((n, r) => n + (r.category === 'quran' ? r.count * 10 : r.count), 0);
+    return { id: g.id, name: g.name, type: g.type, description: g.description ?? '', points, level: Math.min(50, Math.floor((1 + Math.sqrt(1 + points / 125)) / 2)), members: 1, approval: g.approval, district: s.place?.district ?? null };
+  });
+  else if (fn === 'group_ranks') out = s.groups.filter(g => (!a.p_type || g.type === a.p_type) && (g.categories?.includes(a.p_category) ?? true) && (a.p_scope === 'world' || s.place))
+    .map(g => ({ id: g.id, name: g.name, type: g.type, total: sum(a.p_category, a.p_from), members: 1, is_mine: true, district: s.place?.district, country: s.place?.country }));
   else if (fn === 'group_record') {
     const of = s.groups.find(g => g.id === a.p_group);
     out = of ? (of.categories ?? ['istighfar', 'durood', 'zikr', 'quran', 'ayahs']).map(category => {

@@ -22,13 +22,14 @@ export async function rpc<T>(fn: string, args?: Record<string, unknown>): Promis
   if (error) throw new Error(error.message);
   return data as T;
 }
-export type TeamRow = { id?: string; name: string; total: number | null; members: number; is_mine: boolean; district?: string; country?: string; place?: number };
+export type TeamRow = { id?: string; name: string; total: number | null; members: number; is_mine: boolean; district?: string; country?: string; place?: number; type?: string; level?: number };
 // Needs supabase/update.sql. Until it is run, say so instead of showing the database's own error.
-export async function groupRanking(family: boolean, scope: string, args: { p_category: string; p_from: string }) {
+// type '' ranks every group together.
+export async function groupRanking(type: string, scope: string, args: { p_category: string; p_from: string }) {
   try {
-    return await rpc<TeamRow[]>('group_ranking', { p_family: family, p_scope: scope, ...args });
+    return await rpc<TeamRow[]>('group_ranks', { p_type: type, p_scope: scope, ...args });
   } catch (e) {
-    if (/group_ranking/.test((e as Error).message)) throw new Error('Run the update SQL in Supabase to see this ranking.');
+    if (/group_ranks/.test((e as Error).message)) throw new Error('Run the update SQL in Supabase to see this ranking.');
     throw e;
   }
 }

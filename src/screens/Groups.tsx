@@ -7,9 +7,8 @@ import { Card, Chip, Icon, Select, T, Tap } from '../ui';
 import { useField } from './Worship';
 import { FindGroups, useFind } from './Find';
 import { Badge } from '../inbox';
+import { KINDS, kindKey, LevelBadge, useCards } from './GroupCard';
 
-const TYPES = ['family', 'friends', 'community'] as const;
-const TYPE_KEY = { family: 'gFamily', friends: 'gFriends', community: 'gCommunity' } as const;
 export const from = (period: number) => { const today = dayKey(offset(0)); return [today, weekStart(), `${today.slice(0, 7)}-01`, '2000-01-01'][period]; };
 
 export function useAction() {
@@ -31,13 +30,15 @@ export default function Groups() {
   const { busy, error, setError, run } = useAction();
   const [groups, setGroups] = useState<Group[]>([]);
   const [name, setName] = useState('');
-  const [type, setType] = useState<(typeof TYPES)[number]>('community');
+  const [type, setType] = useState<(typeof KINDS)[number]>('community');
+  const [about, setAbout] = useState('');
   const [code, setCode] = useState('');
   // Family and friends groups ask the admin first unless the creator chooses otherwise.
   const [joining, setJoining] = useState<'open' | 'ask' | null>(null);
   const join = joining ?? (type === 'community' ? 'open' : 'ask');
   const load = useCallback(() => run(async () => { if (await hasSession()) setGroups(await rpc<Group[]>('my_groups')); }), [run]);
   useEffect(() => { load(); }, [load, inbox.version]);
+  const cards = useCards(groups.map(g => g.id), groups);
   const enter = (make: () => Promise<string>) => {
     if (!data.name.trim()) return setError(t('needName'));
     run(async () => {
@@ -45,7 +46,7 @@ export default function Groups() {
       const id = await make();
       await sync(data);
       const list = await rpc<Group[]>('my_groups');
-      setGroups(list); setName(''); setCode(''); setForm('');
+      setGroups(list); setName(''); setCode(''); setAbout(''); setForm('');
       openGroup(list.find(g => g.id === id && g.status === 'active') ?? null);
     });
   };
@@ -59,7 +60,8 @@ export default function Groups() {
       </View>
       {groups.map(g => (
         <Tap key={g.id} onPress={() => (g.status === 'active' ? openGroup(g) : load())} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
-          <View style={{ flex: 1 }}><T w="black">{g.name}</T><T size={12} color={c.muted}>{t(TYPE_KEY[g.type as 'family'])} · {g.status === 'active' ? `${g.members} ${t('membersWord')}` : t('waiting')}</T></View>
+          {!!cards[g.id] && <LevelBadge level={cards[g.id].level} size={36} />}
+          <View style={{ flex: 1 }}><T w="black">{g.name}</T><T size={12} color={c.muted}>{t(kindKey(g.type))} · {g.status === 'active' ? `${g.members} ${t('membersWord')}` : t('waiting')}</T></View>
           <Badge count={inbox.joins[g.id] ?? 0} />
           <Icon name="chevron-right" />
         </Tap>
@@ -75,10 +77,13 @@ export default function Groups() {
           <TextInput {...field} value={data.name} onChangeText={v => update(d => ({ ...d, name: v.slice(0, 24) }))} placeholder={t('yourName')} />
           {form === 'create' ? <>
             <TextInput {...field} value={name} onChangeText={setName} placeholder={t('groupName')} maxLength={40} />
-            <Select label={t('groupKind')} value={type} options={TYPES.map(x => ({ id: x, name: t(TYPE_KEY[x]) }))} onChange={setType} />
+            <Select label={t('groupKind')} value={type} options={KINDS.map(x => ({ id: x, name: t(kindKey(x)) }))} onChange={setType} />
+            <TextInput {...field} value={about} onChangeText={setAbout} placeholder={t('aboutGroup')} maxLength={150} multiline />
             <Select label={t('whoJoins')} value={join} options={[{ id: 'open', name: t('joinOpen') }, { id: 'ask', name: t('joinAsk') }]} onChange={setJoining} />
             <Chip on label={busy ? '…' : t('createGroup')} onPress={() => enter(async () => {
               const id = await rpc<string>('create_group', { p_name: name, p_type: type });
+              // An older database has no description; the group is still created.
+              if (about.trim()) await rpc('set_group_info', { p_group: id, p_type: type, p_description: about }).catch(() => {});
               if (join === 'ask') await rpc('set_group_options', { p_group: id, p_approval: true, p_versus: false });
               return id;
             })} />
