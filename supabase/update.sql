@@ -803,3 +803,96 @@ $$;
 revoke execute on function public.group_points(uuid), public.points_level(bigint) from public, anon, authenticated;
 revoke execute on function public.group_cards(uuid[]), public.set_group_info(uuid, text, text), public.group_ranks(text, text, text, date) from public, anon;
 grant execute on function public.group_cards(uuid[]), public.set_group_info(uuid, text, text), public.group_ranks(text, text, text, date) to authenticated;
+
+-- Group chat. Bad words are replaced by *** before a message is stored, so nobody ever receives them.
+-- To block another word later: insert into banned_words (word) values ('...') on conflict do nothing;
+-- (lower-case letters only; stem = true also blocks longer words that start with it).
+create table if not exists public.banned_words (word text primary key, stem boolean not null default false);
+alter table public.banned_words enable row level security;
+insert into public.banned_words (word, stem) values
+  ('fuck', true), ('fuk', false), ('fucker', true), ('motherfuck', true), ('shit', false), ('bullshit', false), ('bitch', true), ('asshole', true), ('ass', false),
+  ('bastard', true), ('dick', false), ('pussy', false), ('cunt', false), ('slut', false), ('whore', false), ('porn', true), ('sex', false), ('sexy', false), ('wtf', false), ('stfu', false),
+  ('চুদি', false), ('চুদা', false), ('চোদা', false), ('চোদন', false), ('চুদির', false), ('চোদনা', false), ('মাদারচোদ', true), ('বাইনচোদ', true), ('বোকাচোদা', true), ('খানকি', true), ('খানকির', true),
+  ('মাগি', false), ('মাগী', false), ('বাল', false), ('বালের', false), ('হারামি', true), ('হারামজাদা', true), ('হারামজাদি', true), ('শুয়োর', true), ('শুয়োরের', true), ('কুত্তা', false), ('কুত্তার', false),
+  ('গুদ', false), ('ভোদা', true), ('ল্যাওড়া', true), ('রান্ডি', true), ('ফাক', false),
+  ('chudi', false), ('chuda', false), ('choda', false), ('chodon', false), ('chudir', false), ('chodna', false), ('madarchod', true), ('mc', false), ('bainchod', true), ('bokachoda', true), ('bc', false),
+  ('khanki', true), ('magi', false), ('bal', false), ('baler', false), ('harami', true), ('haramjada', true), ('haramjadi', true), ('suar', false), ('shuorer', false), ('kutta', false), ('kuttar', false),
+  ('voda', false), ('bhoda', false), ('lawra', true), ('randi', true), ('chutiya', true), ('gandu', true)
+on conflict (word) do nothing;
+
+-- One word as it is compared: lower case, without hidden characters or dots and dashes put between letters.
+create or replace function public.plain_word(p text) returns text language sql immutable set search_path = public, pg_temp as $$
+  select regexp_replace(translate(
+    regexp_replace(regexp_replace(lower(normalize(p, nfc)), '[' || chr(8203) || chr(8204) || chr(8205) || chr(65279) || ']', '', 'g'),
+      '^[[:punct:]।॥]+|[[:punct:]।॥]+$', '', 'g'),
+    '013@$!', 'oieasi'), '[[:punct:]।॥]', '', 'g')
+$$;
+create or replace function public.is_banned(p text) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(p, '') <> '' and exists (select 1 from banned_words b
+    -- Stretched letters count as the same word: fuuuck.
+    where p ~ ('^' || regexp_replace(normalize(b.word, nfc), '(.)', '\1+', 'g') || case when b.stem then '' else '$' end))
+$$;
+create or replace function public.clean_text(p text) returns text language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare out text := ''; part text; run text; begin
+  -- Letters typed one by one with spaces between them.
+  for run in select m[2] from regexp_matches(p, '(^|\s)([A-Za-z](?: +[A-Za-z]){2,})(?=\s|$)', 'g') m loop
+    if is_banned(plain_word(replace(run, ' ', ''))) then p := replace(p, run, '***'); end if;
+  end loop;
+  for part in select m[1] from regexp_matches(p, '(\s+|\S+)', 'g') m loop
+    out := out || case when part !~ '^\s' and is_banned(plain_word(part)) then '***' else part end;
+  end loop;
+  return out;
+end $$;
+
+create table if not exists public.group_messages (
+  id bigint generated always as identity primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null, created_at timestamptz not null default clock_timestamp());
+create index if not exists group_messages_latest on public.group_messages (group_id, id desc);
+create table if not exists public.message_reports (
+  message_id bigint not null references public.group_messages(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade, primary key (message_id, user_id));
+alter table public.group_messages enable row level security;
+alter table public.message_reports enable row level security;
+
+create or replace function public.send_message(p_group uuid, p_body text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare body text := trim(coalesce(p_body, '')); begin
+  perform need_member(p_group);
+  if body = '' then return; end if;
+  if char_length(body) > 500 then raise exception 'Message is too long'; end if;
+  if (select count(*) from group_messages where user_id = auth.uid() and created_at > clock_timestamp() - interval '1 minute') >= 20
+    then raise exception 'Too many messages. Wait a minute.'; end if;
+  insert into group_messages (group_id, user_id, body) values (p_group, auth.uid(), clean_text(body));
+  delete from group_messages where group_id = p_group and created_at < now() - interval '90 days';
+end $$;
+-- The latest 100 messages. Three reports hide a message from everyone but its writer.
+create or replace function public.group_chat(p_group uuid)
+returns table (id bigint, user_id uuid, name text, body text, sent_at timestamptz, is_me boolean, can_delete boolean)
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare boss boolean; begin
+  boss := need_member(p_group) = 'admin';
+  return query select * from (
+    select g.id, g.user_id, clean_text(p.name), g.body, g.created_at, g.user_id = auth.uid(), boss or g.user_id = auth.uid()
+    from group_messages g join profiles p on p.id = g.user_id
+    where g.group_id = p_group and (g.user_id = auth.uid() or (select count(*) from message_reports r where r.message_id = g.id) < 3)
+    order by g.id desc limit 100) x order by 1;
+end $$;
+create or replace function public.delete_message(p_id bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare m group_messages; begin
+  select * into m from group_messages where group_messages.id = p_id;
+  if not found then return; end if;
+  if need_member(m.group_id) <> 'admin' and m.user_id <> auth.uid() then raise exception 'Admins only'; end if;
+  delete from group_messages where group_messages.id = p_id;
+end $$;
+create or replace function public.report_message(p_id bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare g uuid; begin
+  select group_id into g from group_messages where group_messages.id = p_id;
+  if not found then return; end if;
+  perform need_member(g);
+  insert into message_reports (message_id, user_id) values (p_id, auth.uid()) on conflict do nothing;
+end $$;
+
+revoke execute on function public.plain_word(text), public.is_banned(text), public.clean_text(text) from public, anon, authenticated;
+revoke execute on function public.send_message(uuid, text), public.group_chat(uuid), public.delete_message(bigint), public.report_message(bigint) from public, anon;
+grant execute on function public.send_message(uuid, text), public.group_chat(uuid), public.delete_message(bigint), public.report_message(bigint) to authenticated;

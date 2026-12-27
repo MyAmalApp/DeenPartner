@@ -12,12 +12,13 @@ import { AddFriend } from './Friends';
 import GroupRecord from './GroupRecord';
 import { InviteFriends } from './Find';
 import { Badge } from '../inbox';
+import GroupChat, { useUnread } from './GroupChat';
 import { GroupInfo, KINDS, kindKey, useCards } from './GroupCard';
 
 type Versus = TeamRow;
-type Page = 'ranking' | 'goal' | 'members' | 'more';
-const PAGES: [Page, IconName][] = [['members', 'account-multiple'], ['ranking', 'podium'], ['goal', 'target'], ['more', 'cog-outline']];
-const PAGE_KEY = { ranking: 'ranking', goal: 'goalTab', members: 'membersTab', more: 'moreTab' } as const;
+type Page = 'ranking' | 'goal' | 'members' | 'chat' | 'more';
+const PAGES: [Page, IconName][] = [['members', 'account-multiple'], ['chat', 'chat-outline'], ['ranking', 'podium'], ['goal', 'target'], ['more', 'cog-outline']];
+const PAGE_KEY = { ranking: 'ranking', goal: 'goalTab', members: 'membersTab', chat: 'chatTab', more: 'moreTab' } as const;
 const Line = ({ children }: { children: React.ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
 const num = (n: number) => Number(n).toLocaleString('en-US');
 
@@ -42,6 +43,7 @@ export default function GroupRoom() {
   const allowed = g.categories;
   const [page, setPage] = useState<Page>('members');
   const [opened, setOpened] = useState('');
+  const unread = useUnread((group as Group).id, page === 'chat');
   const [picked, setCat] = useState<Cat>(allowed[0]);
   const cat = allowed.includes(picked) ? picked : allowed[0];
   const [period, setPeriod] = useState(2);
@@ -171,7 +173,8 @@ export default function GroupRoom() {
             </Tap>
             <Tap label={t('refresh')} onPress={load} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={busy ? 'progress-clock' : 'refresh'} color="#fff" /></Tap>
           </View>
-          {goal ? (
+          {/* The chat needs the room, so the target is left out there. */}
+          {page === 'chat' ? null : goal ? (
             <Tap label={t('goalTab')} onPress={() => setPage('goal')} style={{ gap: 8 }}>
               <View>
                 <T size={12} w="bold" color="#E9CD85">{t('goalSentence')}</T>
@@ -197,7 +200,7 @@ export default function GroupRoom() {
         </View>
       </View>
 
-      <ScrollView key={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      {page === 'chat' ? <GroupChat group={g.id} /> : <ScrollView key={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 16, gap: 14 }}>
         {!db && <T w="bold" color={c.goldText}>{t('testMode')}</T>}
         {showCard && (
@@ -381,12 +384,13 @@ export default function GroupRoom() {
               : <Chip label={t('leave')} onPress={() => setLeaving(true)} />}
           </Card>
         </>}
-      </ScrollView>
+      </ScrollView>}
 
       <View style={{ flexDirection: 'row', backgroundColor: c.card, borderTopWidth: 1, borderColor: c.line, paddingTop: 8, paddingBottom: Math.max(8, inset.bottom) }}>
         {PAGES.map(([id, icon]) => (
           <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: id === page }} label={t(PAGE_KEY[id])} onPress={() => setPage(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
             <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16, backgroundColor: id === page ? c.soft : 'transparent' }}><Icon name={icon} size={23} color={id === page ? c.green : c.muted} /></View>
+            {id === 'chat' && <Badge count={unread} style={{ position: 'absolute', top: -4, left: '56%' }} />}
             {id === 'members' && <Badge count={pending.length} style={{ position: 'absolute', top: -4, left: '56%' }} />}
             <T size={11} w={id === page ? 'black' : 'med'} color={id === page ? c.green : c.muted}>{t(PAGE_KEY[id])}</T>
           </Tap>
