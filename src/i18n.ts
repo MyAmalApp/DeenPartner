@@ -58,6 +58,7 @@ const s = {
   levelWord: ['Level', 'লেভেল'], districtWord: ['District', 'জেলা'], toNextLevel: ['points to the next level', 'পয়েন্ট পরে পরের লেভেল'],
   levelHow: ['The level grows with what the group counts: 1 point for each dhikr or ayah, 10 for a Quran page.', 'দল যত আমল গোনে লেভেল তত বাড়ে: প্রতি যিকির বা আয়াতে ১ পয়েন্ট, কুরআনের প্রতি পৃষ্ঠায় ১০।'],
   aboutGroup: ['About the group (optional)', 'দল সম্পর্কে (ঐচ্ছিক)'], groupDetails: ['Group details', 'দলের তথ্য'], saveDetails: ['Save details', 'তথ্য সেভ করুন'], detailsSaved: ['Saved', 'সেভ হয়েছে'],
+  cardNeedSql: ['The group card appears after the update SQL is run.', 'Update SQL চালানোর পর দলের কার্ড দেখা যাবে।'],
   viewDetails: ['View', 'দেখুন'], hideDetails: ['Close', 'বন্ধ'], cancel: ['Cancel', 'থাক'], remove: ['Remove', 'বাদ দিন'], removeAsk: ['remove from this group? They cannot rejoin with the code.', 'এই দল থেকে বাদ দেবেন? কোড দিয়ে আর ঢুকতে পারবে না।'], leaveAsk: ['Do you want to leave this group?', 'আপনি কি এই দল ছাড়তে চান?'],
   back: ['Back', 'পিছনে'], category: ['Category', 'বিভাগ'], range: ['Time', 'সময়'], goalSentence: ['Our target together', 'সবাই মিলে আমাদের লক্ষ্য'], done: ['Done', 'হয়েছে'],
   uTimes: ['times', 'বার'], uPages: ['pages', 'পৃষ্ঠা'], uAyahs: ['ayahs', 'আয়াত'],

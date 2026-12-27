@@ -12,7 +12,7 @@ import { AddFriend } from './Friends';
 import GroupRecord from './GroupRecord';
 import { InviteFriends } from './Find';
 import { Badge } from '../inbox';
-import { KINDS, kindKey, useCards } from './GroupCard';
+import { GroupInfo, KINDS, kindKey, useCards } from './GroupCard';
 
 type Versus = TeamRow;
 type Page = 'ranking' | 'goal' | 'members' | 'more';
@@ -116,6 +116,8 @@ export default function GroupRoom() {
     setDetailsSaved(true); setDetailsAt(n => n + 1);
   });
 
+  const [showCard, setShowCard] = useState(false);
+
   const goal = goals?.[0];
   const left = goal ? Math.max(0, goal.target - Number(goal.done)) : 0;
   const pct = goal ? Math.min(100, Math.floor((Number(goal.done) / goal.target) * 100)) : 0;
@@ -160,10 +162,13 @@ export default function GroupRoom() {
         <View style={{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Tap label="Back" onPress={() => openGroup(null)} style={{ width: 40, height: 40, justifyContent: 'center' }}><Icon name="arrow-left" color="#fff" /></Tap>
-            <View style={{ flex: 1 }}>
-              <T size={19} w="black" color="#fff" numberOfLines={1}>{g.name}</T>
+            <Tap label={t('groupDetails')} accessibilityState={{ expanded: showCard }} onPress={() => setShowCard(!showCard)} style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <T size={19} w="black" color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{g.name}</T>
+                <Icon name={showCard ? 'chevron-up' : 'information-outline'} size={18} color="#E9CD85" />
+              </View>
               <T size={11} color="#B9D5C8">{info ? `${t('levelWord')} ${info.level} · ` : ''}{t(kindKey(g.type))} · {rows.length || g.members}/{GROUP_LIMIT} {t('membersWord')}{admin ? ` · ${t('adminWord')}` : ''}</T>
-            </View>
+            </Tap>
             <Tap label={t('refresh')} onPress={load} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={busy ? 'progress-clock' : 'refresh'} color="#fff" /></Tap>
           </View>
           {goal ? (
@@ -195,6 +200,12 @@ export default function GroupRoom() {
       <ScrollView key={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 16, gap: 14 }}>
         {!db && <T w="bold" color={c.goldText}>{t('testMode')}</T>}
+        {showCard && (
+          <Card style={{ borderColor: c.gold, borderWidth: 1.5 }}>
+            {info ? <GroupInfo info={info} /> : <T color={c.goldText}>{t('cardNeedSql')}</T>}
+            <Chip label={t('hideDetails')} onPress={() => setShowCard(false)} />
+          </Card>
+        )}
         {!!error && <T w="bold" color={c.goldText}>{error}</T>}
         {pending.length > 0 && page !== 'members' && (
           <Tap onPress={() => setPage('members')} style={{ padding: 12, borderRadius: 14, backgroundColor: c.goldSoft }}><T w="black" color={c.goldText}>{t('requests')}: {pending.length} →</T></Tap>
