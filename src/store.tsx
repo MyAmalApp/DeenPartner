@@ -1,4 +1,5 @@
 import type { useInbox } from './inbox';
+import type { Who } from './auth';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -53,6 +54,6 @@ export function useStore() {
   return { data, today, update, updateDay };
 }
 
-type Ctx = Omit<ReturnType<typeof useStore>, 'data'> & { data: Data; day: Day; t: (k: Key) => string; c: Colors; go: (tab: Tab, w?: Worship) => void; section: Worship; group: Group | null; openGroup: (g: Group | null) => void; back: () => void; onBack: { current: null | (() => boolean) }; inbox: ReturnType<typeof useInbox> };
+type Ctx = Omit<ReturnType<typeof useStore>, 'data'> & { data: Data; day: Day; t: (k: Key) => string; c: Colors; go: (tab: Tab, w?: Worship) => void; section: Worship; group: Group | null; openGroup: (g: Group | null) => void; back: () => void; onBack: { current: null | (() => boolean) }; inbox: ReturnType<typeof useInbox>; me: Who; refreshMe: () => Promise<void>; authError: string };
 export const AppContext = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppContext);

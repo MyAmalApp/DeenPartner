@@ -7,7 +7,7 @@ import type { Data } from './store';
 // Put the Project URL and publishable key in a file named .env (see README). Never use a secret key.
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const key = process.env.EXPO_PUBLIC_SUPABASE_KEY ?? '';
-export const db: SupabaseClient | null = url && key ? createClient(url, key, { auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }) : null;
+export const db: SupabaseClient | null = url && key ? createClient(url, key, { auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' } }) : null;
 
 export type Group = { id: string; name: string; type: string; code: string; role: string; status: string; approval: boolean; versus: boolean; members: number; categories: Cat[] };
 // total is null when that member hides it. place, hidden and group_total arrive after supabase/update.sql.

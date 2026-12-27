@@ -2,6 +2,7 @@
   "expo": {
     "name": "DeenPartner",
     "slug": "deenpartner",
+    "scheme": "deenpartner",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -19,7 +20,8 @@
     },
     "plugins": [
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      "expo-web-browser"
     ],
     "icon": "./assets/icon.png"
   }

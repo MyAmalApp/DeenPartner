@@ -8,6 +8,8 @@ import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
 import { Amiri_400Regular } from '@expo-google-fonts/amiri/400Regular';
 import { Group, joinRanking, sync } from './src/api';
+import { account, dropDeadSession, returned, taken, who, Who } from './src/auth';
+import { restore } from './src/restore';
 import Welcome from './src/screens/Welcome';
 import GroupRoom from './src/screens/GroupRoom';
 import { tr } from './src/i18n';
@@ -81,16 +83,41 @@ export default function App() {
   const [section, setSection] = useState<Worship>('istighfar');
   const [fontsReady, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold, Amiri_400Regular });
   const { data, today } = store;
+  const [me, setMe] = useState<Who>({ signedIn: false, google: false, email: '' });
+  const [ready, setReady] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const refreshMe = () => who().then(setMe, () => {});
+  // On opening: finish a Google sign-in (web), forget a removed guest, then bring the account's records.
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded) return;
+    (async () => {
+      let back = false;
+      try { back = await returned(); } catch (e) {
+        const m = (e as Error).message;
+        setAuthError(taken(m) ? 'taken' : m);
+        if (data?.place) setTab('profile');
+      }
+      await dropDeadSession().catch(() => {});
+      const now = await who();
+      setMe(now);
+      if (!now.signedIn) return;
+      // This call also marks the account as in use. A guest has one phone, so only a Google account,
+      // a sign-in that just happened, or a phone with no profile yet takes numbers from the database.
+      const a = await account();
+      if (a && (back || now.google || !data?.place)) store.update(d => restore(d, a));
+    })().catch(() => {}).finally(() => setReady(true));
+  }, [loaded]);
   useLockCounts(!!data, store.update);
   const inbox = useInbox(`${tab}|${group?.id ?? ''}|${data?.name ? 1 : 0}`);
   // Keep the ranking up to date in the background. Offline, it tries again next time.
   const listing = data ? `${data.name}|${data.place?.country}|${data.place?.district}|${data.hidden?.join()}` : '';
   const counted = JSON.stringify(data?.days[today] ?? {});
   useEffect(() => {
-    if (!data?.place) return;
+    if (!ready || !data?.place) return;
     const timer = setTimeout(() => { joinRanking(data).then(() => sync(data, dayKey(offset(-7)))).catch(() => {}); }, 3000);
     return () => clearTimeout(timer);
-  }, [listing, counted]);
+  }, [listing, counted, ready]);
   // Where Back should go: inside a group first, then the screen you came from, then Home.
   const history = useRef<Tab[]>([]);
   const onBack = useRef<null | (() => boolean)>(null);
@@ -124,10 +151,10 @@ export default function App() {
   useEffect(() => {
     if (Platform.OS === 'web' && canBack && !window.history.state?.inApp) window.history.pushState({ inApp: true }, '');
   }, [canBack, tab, group, tick]);
-  if (!data || (!fontsReady && !fontError)) return <View style={{ flex: 1, justifyContent: 'center', backgroundColor: light.bg }}><ActivityIndicator color={light.green} /></View>;
+  if (!data || !ready || (!fontsReady && !fontError)) return <View style={{ flex: 1, justifyContent: 'center', backgroundColor: light.bg }}><ActivityIndicator color={light.green} /></View>;
   return (
     <SafeAreaProvider>
-      <AppContext.Provider value={{ ...store, data, day: { ...emptyDay(), ...data.days[today] }, t: tr(data.lang), c: data.dark ? darkColors : light, go, section, group, openGroup, back, onBack, inbox }}>
+      <AppContext.Provider value={{ ...store, data, day: { ...emptyDay(), ...data.days[today] }, t: tr(data.lang), c: data.dark ? darkColors : light, go, section, group, openGroup, back, onBack, inbox, me, refreshMe, authError }}>
         {data.place ? <Shell tab={tab} /> : <Welcome />}
       </AppContext.Provider>
     </SafeAreaProvider>

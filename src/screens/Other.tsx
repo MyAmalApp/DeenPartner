@@ -3,6 +3,7 @@ import { Share, TextInput, View } from 'react-native';
 import { deleteAccount } from '../api';
 import { CATS } from '../compete';
 import { PlaceFields } from './Welcome';
+import AccountCard from './AccountCard';
 import { DEEDS } from '../data';
 import { dayKey, initial, offset, streak, toggle, total, useApp } from '../store';
 import { Card, Check, Chip, Icon, T, Tap } from '../ui';
@@ -28,7 +29,7 @@ export function Deeds() {
 }
 
 export function Profile() {
-  const { c, t, data, update } = useApp();
+  const { c, t, data, update, refreshMe } = useApp();
   const [moving, setMoving] = useState(data.place ?? { country: 'BD', district: '' });
   const hidden = data.hidden ?? [];
   const [armed, setArmed] = useState(false);
@@ -39,6 +40,7 @@ export function Profile() {
   return (
     <View style={{ gap: 14 }}>
       <T size={26} w="black">{t('profile')}</T>
+      <AccountCard />
       <Card>
         <T w="black">{t('privacyTitle')}</T>
         <T size={12} color={c.muted}>{t('privacyNote')}</T>
@@ -74,7 +76,7 @@ export function Profile() {
           if (!armed) return setArmed(true);
           setArmed(false);
           // Erase the phone only after the online account is gone, so a failed request can be retried.
-          deleteAccount().then(() => update(d => ({ ...initial(), lang: d.lang, dark: d.dark })), () => setFailed(true));
+          deleteAccount().then(() => { update(d => ({ ...initial(), lang: d.lang, dark: d.dark })); refreshMe(); }, () => setFailed(true));
         }} />
         {failed && <T color={c.goldText}>{t('noNet')}</T>}
         <T size={12} color={c.muted}>{t('private')}</T>

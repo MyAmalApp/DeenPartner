@@ -896,3 +896,54 @@ end $$;
 revoke execute on function public.plain_word(text), public.is_banned(text), public.clean_text(text) from public, anon, authenticated;
 revoke execute on function public.send_message(uuid, text), public.group_chat(uuid), public.delete_message(bigint), public.report_message(bigint) from public, anon;
 grant execute on function public.send_message(uuid, text), public.group_chat(uuid), public.delete_message(bigint), public.report_message(bigint) to authenticated;
+
+-- Accounts: guests (anonymous sign-in) and Google. A guest account unused for 90 days is deleted.
+alter table public.profiles add column if not exists last_seen timestamptz not null default now();
+-- The app saves the name every time it opens, so this marks the account as in use. Older app builds do the same.
+create or replace function public.mark_seen() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin new.last_seen := clock_timestamp(); return new; end $$;
+drop trigger if exists profiles_seen on public.profiles;
+create trigger profiles_seen before insert or update on public.profiles for each row execute function public.mark_seen();
+
+create table if not exists public.housekeeping (id boolean primary key default true check (id), cleaned date not null);
+alter table public.housekeeping enable row level security;
+-- Deletes only guests (never Google accounts). Groups keep an admin, and empty groups go away.
+create or replace function public.delete_idle_guests() returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare ids uuid[]; gids uuid[]; g uuid; begin
+  select coalesce(array_agg(p.id), '{}') into ids from (
+    select p.id from profiles p join auth.users u on u.id = p.id
+    where u.is_anonymous and p.last_seen < now() - interval '90 days' limit 200) p;
+  if cardinality(ids) = 0 then return 0; end if;
+  select coalesce(array_agg(distinct group_id), '{}') into gids from members where user_id = any(ids);
+  delete from auth.users where id = any(ids);
+  foreach g in array gids loop
+    if not exists (select 1 from members where group_id = g and status = 'active') then delete from groups where id = g;
+    elsif not exists (select 1 from members where group_id = g and role = 'admin' and status = 'active') then
+      update members set role = 'admin' where group_id = g and user_id =
+        (select user_id from members where group_id = g and status = 'active' order by joined_at limit 1);
+    end if;
+  end loop;
+  return cardinality(ids);
+end $$;
+
+-- What a phone needs to carry on with an existing account. Also runs the guest clean-up, at most once a day.
+create or replace function public.my_account() returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare due boolean; begin
+  if auth.uid() is null then return null; end if;
+  update profiles set last_seen = now() where id = auth.uid();
+  insert into housekeeping (cleaned) values (current_date)
+    on conflict (id) do update set cleaned = excluded.cleaned where housekeeping.cleaned < excluded.cleaned
+    returning true into due;
+  if due then
+    -- A failed clean-up must never stop someone from signing in.
+    begin perform delete_idle_guests(); exception when others then raise warning 'guest clean-up: %', sqlerrm; end;
+  end if;
+  return (select jsonb_build_object('name', p.name, 'hidden', p.hidden,
+      'country', (select country from public_players where user_id = p.id),
+      'district', (select district from public_players where user_id = p.id),
+      'activity', coalesce((select jsonb_agg(jsonb_build_object('day', a.day, 'category', a.category, 'count', a.count))
+        from activity a where a.user_id = p.id and a.count > 0 and a.day > current_date - 400), '[]'::jsonb))
+    from profiles p where p.id = auth.uid());
+end $$;
+revoke execute on function public.mark_seen(), public.delete_idle_guests(), public.my_account() from public, anon, authenticated;
+grant execute on function public.my_account() to authenticated;
