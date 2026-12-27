@@ -1,6 +1,8 @@
 package expo.modules.deencounter
 
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -35,6 +37,16 @@ class DeenCounterModule : Module() {
     }
     Function("open") {
       context.startActivity(Intent(context, CounterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    Function("setAuto") { on: Boolean ->
+      CounterStore.setAuto(context, on)
+      if (CounterStore.id(context).isNotEmpty()) context.startForegroundService(Intent(context, CounterService::class.java))
+    }
+    Function("auto") { CounterStore.auto(context) }
+    Function("canOverlay") { Settings.canDrawOverlays(context) }
+    // Opens the phone's own settings page where the person can allow it.
+    Function("askOverlay") {
+      context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     Function("running") { CounterStore.id(context) }
     Function("volume") { CounterStore.volume(context) }

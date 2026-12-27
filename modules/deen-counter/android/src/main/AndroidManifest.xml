@@ -4,6 +4,8 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.VIBRATE" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- Only for bringing the counter up by itself when the phone locks, if the person turns that on. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <application>
     <activity
       android:name="expo.modules.deencounter.CounterActivity"

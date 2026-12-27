@@ -17,6 +17,11 @@ object CounterStore {
       .putString("baseDay", today()).putBoolean("volume", volume).apply()
   }
 
+  fun setVolume(c: Context, on: Boolean) { prefs(c).edit().putBoolean("volume", on).apply() }
+  // Whether the counter comes up by itself when the phone locks.
+  fun auto(c: Context) = prefs(c).getBoolean("auto", false)
+  fun setAuto(c: Context, on: Boolean) { prefs(c).edit().putBoolean("auto", on).apply() }
+
   @Synchronized fun setBase(c: Context, id: String, base: Int) {
     if (prefs(c).getString("id", "") == id) prefs(c).edit().putInt("base", base).putString("baseDay", today()).apply()
   }

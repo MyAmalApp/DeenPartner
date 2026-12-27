@@ -5,21 +5,28 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 
 // Keeps a counter on the lock screen. With volume counting on, either volume button
 // adds one, also while the screen is off (some phones block this).
 class CounterService : Service() {
   private var session: MediaSession? = null
+  private var screenOff: BroadcastReceiver? = null
+  private val presses = Presses()
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -38,6 +45,7 @@ class CounterService : Service() {
     show()
     if (intent?.action == ADD) count(this, intent.getIntExtra("n", 1))
     listenToVolume(CounterStore.volume(this))
+    watchScreen(CounterStore.auto(this))
     return START_STICKY
   }
 
@@ -49,7 +57,13 @@ class CounterService : Service() {
     val provider = object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
       override fun onAdjustVolume(direction: Int) {
         // Both buttons add one: pressing the wrong one must not take a count away.
-        if (direction != 0) count(this@CounterService, 1)
+        // Zero means the button was let go.
+        if (direction == 0) return presses.release()
+        when (presses.press(Integer.signum(direction), SystemClock.uptimeMillis())) {
+          Presses.Result.COUNT -> count(this@CounterService, 1)
+          Presses.Result.OFF -> volumeOff(this@CounterService)
+          Presses.Result.NOTHING -> {}
+        }
       }
     }
     session = MediaSession(this, "DeenCounter").apply {
@@ -59,6 +73,24 @@ class CounterService : Service() {
       setPlaybackToRemote(provider)
       isActive = true
     }
+  }
+
+  // When the screen goes off, puts the counter up, so it is there at the next press of power.
+  // Android allows this only with "display over other apps" switched on for the app.
+  private fun watchScreen(on: Boolean) {
+    if (on == (screenOff != null)) return
+    screenOff?.let { unregisterReceiver(it) }
+    screenOff = null
+    if (!on) return
+    screenOff = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        // Never over a call.
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (audio.mode != AudioManager.MODE_NORMAL || !Settings.canDrawOverlays(context)) return
+        context.startActivity(Intent(context, CounterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      }
+    }
+    registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
   }
 
   private fun button(text: String, action: String, n: Int, code: Int): Notification.Action {
@@ -100,6 +132,7 @@ class CounterService : Service() {
   override fun onDestroy() {
     session?.release()
     session = null
+    watchScreen(false)
     super.onDestroy()
   }
 
@@ -108,6 +141,16 @@ class CounterService : Service() {
     const val CLOSE = "deen.CLOSE"
     private const val CHANNEL = "deen_counter"
     private const val NOTE = 3301
+
+    // Both volume buttons were pressed. The first of the two had already counted, so that one is taken back.
+    fun volumeOff(c: Context) {
+      CounterStore.add(c, -1)
+      CounterStore.setVolume(c, false)
+      @Suppress("DEPRECATION")
+      val vibrator = c.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+      vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 150, 120, 150), -1))
+      c.startForegroundService(Intent(c, CounterService::class.java))
+    }
 
     // Used by the notification, the volume buttons and the counter screen.
     fun count(c: Context, n: Int) {

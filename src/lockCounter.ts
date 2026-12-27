@@ -11,6 +11,11 @@ type Native = {
   running(): string;
   volume(): boolean;
   take(): string;
+  // Missing in app versions built before the counter could come up by itself.
+  setAuto?(on: boolean): void;
+  auto?(): boolean;
+  canOverlay?(): boolean;
+  askOverlay?(): void;
   // Missing in app versions built before voice counting.
   startVoice?(): boolean;
   voiceCount?(): number;
