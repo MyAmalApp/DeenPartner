@@ -24,7 +24,7 @@ export function useInbox(where: string) {
         rpc<Friend[]>('my_friends').then(list => setFriends(list.filter(f => f.state === 'received')), () => {}),
         rpc<Invite[]>('my_invites').then(setInvites, () => {}),
         rpc<Group[]>('my_groups').then(async groups => {
-          const mine = groups.filter(g => g.role === 'admin' && g.status === 'active');
+          const mine = groups.filter(g => (g.role === 'admin' || g.role === 'co') && g.status === 'active');
           const counts = await Promise.all(mine.map(async g => [g.id, (await rpc<unknown[]>('pending_members', { p_group: g.id })).length] as const));
           setJoins(Object.fromEntries(counts));
         }).catch(() => {}),

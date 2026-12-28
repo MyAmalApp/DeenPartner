@@ -40,6 +40,8 @@ export default function GroupRoom() {
   const field = useField();
   const { busy, error, run } = useAction();
   const admin = g.role === 'admin';
+  // A co-admin can do the day-to-day things: requests, removing members, pinning and deleting messages.
+  const staff = admin || g.role === 'co';
   const allowed = g.categories;
   const [page, setPage] = useState<Page>('members');
   const [opened, setOpened] = useState('');
@@ -64,9 +66,9 @@ export default function GroupRoom() {
     await sync(data);
     setRows(await rpc<Row[]>('group_board', { p_group: g.id, p_category: cat, p_from: from(period) }));
     setGoals(await rpc<Milestone[]>('group_milestones', { p_group: g.id }));
-    if (admin) setPending(await rpc('pending_members', { p_group: g.id }));
+    if (staff) setPending(await rpc('pending_members', { p_group: g.id }));
     setVersus(await groupRanking('', 'world', { p_category: cat, p_from: from(2) }).catch(() => rpc<Versus[]>('group_versus', { p_category: cat, p_from: from(2) })));
-  }), [run, data, g.id, g.type, admin, cat, period]);
+  }), [run, data, g.id, g.type, admin, staff, cat, period]);
   useEffect(() => { load(); const timer = setInterval(load, 30000); return () => clearInterval(timer); }, [load]);
   // Back goes to the members page first, then leaves the group.
   useEffect(() => {
@@ -176,7 +178,7 @@ export default function GroupRoom() {
                 <T size={19} w="black" color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{g.name}</T>
                 <Icon name={showCard ? 'chevron-up' : 'information-outline'} size={18} color="#E9CD85" />
               </View>
-              <T size={11} color="#B9D5C8">{info ? `${t('levelWord')} ${info.level} · ` : ''}{t(kindKey(g.type))} · {rows.length || g.members}/{memberLimit(info?.level)} {t('membersWord')}{admin ? ` · ${t('adminWord')}` : ''}</T>
+              <T size={11} color="#B9D5C8">{info ? `${t('levelWord')} ${info.level} · ` : ''}{t(kindKey(g.type))} · {rows.length || g.members}/{memberLimit(info?.level)} {t('membersWord')}{staff ? ` · ${t(admin ? 'adminWord' : 'coWord')}` : ''}</T>
             </Tap>
             <Tap label={t('refresh')} onPress={load} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={busy ? 'progress-clock' : 'refresh'} color="#fff" /></Tap>
           </View>
@@ -207,7 +209,7 @@ export default function GroupRoom() {
         </View>
       </View>
 
-      {page === 'chat' ? <GroupChat group={g.id} /> : <ScrollView key={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      {page === 'chat' ? <GroupChat group={g.id} staff={staff} /> : <ScrollView key={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 16, gap: 14 }}>
         {!db && <T w="bold" color={c.goldText}>{t('testMode')}</T>}
         {showCard && (
@@ -337,17 +339,24 @@ export default function GroupRoom() {
               <View key={r.user_id} style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
                   <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><T w="black" color={c.green}>{r.name.slice(0, 1).toUpperCase()}</T></View>
-                  <View style={{ flex: 1 }}><T w="bold">{r.name}{r.is_me ? ` (${t('you')})` : ''}</T>{r.role === 'admin' && <T size={11} color={c.gold} w="bold">{t('adminWord')}</T>}</View>
+                  <View style={{ flex: 1 }}><T w="bold">{r.name}{r.is_me ? ` (${t('you')})` : ''}</T>{(r.role === 'admin' || r.role === 'co') && <T size={11} color={r.role === 'co' ? c.green : c.gold} w="bold">{t(r.role === 'admin' ? 'adminWord' : 'coWord')}</T>}</View>
                   {dhikr.length > 0 && <View style={{ alignItems: 'flex-end' }}><T size={11} color={c.muted}>{t('total')}</T><T size={17} w="black" color={c.green}>{show(dhikrOf(counts[r.user_id]))}</T></View>}
                   <Tap label={`${t(opened === r.user_id ? 'hideDetails' : 'viewDetails')} ${r.name}`} accessibilityState={{ expanded: opened === r.user_id }} onPress={() => setOpened(opened === r.user_id ? '' : r.user_id)} style={{ minHeight: 36, paddingHorizontal: 10, borderRadius: 18, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}>
                     <T size={12} w="bold" color={c.green}>{t(opened === r.user_id ? 'hideDetails' : 'viewDetails')}</T>
                   </Tap>
                   {!r.is_me && <AddFriend userId={r.user_id} name={r.name} />}
-                  {admin && !r.is_me && r.role !== 'admin' && (
+                  {(admin ? r.role !== 'admin' : staff && r.role === 'member') && !r.is_me && (
                     <Tap label={`Manage ${r.name}`} onPress={() => setRemoving(removing === r.user_id ? '' : r.user_id)} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name="dots-vertical" color={c.muted} /></Tap>
                   )}
                 </View>
                 {opened === r.user_id && breakdown(counts[r.user_id])}
+                {removing === r.user_id && admin && <Line><Chip label={t(r.role === 'co' ? 'coDrop' : 'coMake')} onPress={() => run(async () => {
+                  const role = r.role === 'co' ? 'member' : 'co';
+                  try { await rpc('set_member_role', { p_group: g.id, p_user: r.user_id, p_role: role }); } catch (e) {
+                    throw /set_member_role/.test((e as Error).message) ? new Error(t('newNeedSql')) : e;
+                  }
+                  setRows(list => list.map(x => (x.user_id === r.user_id ? { ...x, role } : x))); setRemoving('');
+                })} /></Line>}
                 {removing === r.user_id && <Confirm text={`${r.name}: ${t('removeAsk')}`} yes={t('remove')} onNo={() => setRemoving('')} onYes={() => run(async () => {
                   await rpc('decide_member', { p_group: g.id, p_user: r.user_id, p_accept: false });
                   setRows(list => list.filter(x => x.user_id !== r.user_id)); setRemoving('');

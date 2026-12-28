@@ -1093,3 +1093,190 @@ declare m group_messages; begin
   if need_member(m.group_id) <> 'admin' and m.user_id is distinct from auth.uid() then raise exception 'Admins only'; end if;
   delete from group_messages where group_messages.id = p_id;
 end $$;
+
+-- Co-admin: a role under the admin, who can run the group when the admin is away.
+do $$ declare n text; begin
+  for n in select conname from pg_constraint where conrelid = 'public.members'::regclass and contype = 'c' and pg_get_constraintdef(oid) ilike '%role%'
+  loop execute format('alter table public.members drop constraint %I', n); end loop;
+end $$;
+alter table public.members add constraint members_role_check check (role in ('admin','co','member'));
+
+create or replace function public.set_member_role(p_group uuid, p_user uuid, p_role text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  if p_role not in ('co','member') then raise exception 'Unknown role'; end if;
+  update members set role = p_role where group_id = p_group and user_id = p_user and status = 'active' and role <> 'admin';
+end $$;
+
+create or replace function public.pending_members(p_group uuid) returns table (user_id uuid, name text) language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) not in ('admin','co') then raise exception 'Admins only'; end if;
+  return query select m.user_id, p.name from members m join profiles p on p.id = m.user_id where m.group_id = p_group and m.status = 'pending' order by m.joined_at;
+end $$;
+
+-- Accept a request, or remove a member or request. A co-admin can remove ordinary members only.
+create or replace function public.decide_member(p_group uuid, p_user uuid, p_accept boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare mine text := need_member(p_group); theirs text; begin
+  if mine not in ('admin','co') then raise exception 'Admins only'; end if;
+  if p_user = auth.uid() then raise exception 'Use Leave group for yourself'; end if;
+  select role into theirs from members where group_id = p_group and user_id = p_user;
+  if p_accept then update members set status = 'active' where group_id = p_group and user_id = p_user;
+  else
+    if theirs = 'admin' or (theirs = 'co' and mine <> 'admin') then raise exception 'Admins only'; end if;
+    insert into group_removed (group_id, user_id) select group_id, user_id from members
+      where group_id = p_group and user_id = p_user and status = 'active' on conflict do nothing;
+    delete from members where group_id = p_group and user_id = p_user;
+  end if;
+end $$;
+
+-- When the admin leaves, a co-admin takes over first.
+create or replace function public.leave_group(p_group uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from members where group_id = p_group and user_id = auth.uid();
+  if not found then raise exception 'You are not a member of this group'; end if;
+  if not exists (select 1 from members where group_id = p_group and status = 'active') then delete from groups where id = p_group;
+  elsif not exists (select 1 from members where group_id = p_group and role = 'admin') then
+    update members set role = 'admin' where group_id = p_group and user_id =
+      (select user_id from members where group_id = p_group and status = 'active' order by (role = 'co') desc, joined_at limit 1);
+  end if;
+end $$;
+
+-- Joined, left and removed are told in the chat.
+alter table public.group_messages add column if not exists event text;
+update public.group_messages set event = 'level' where user_id is null and event is null;
+create or replace function public.tell_member_change() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare g uuid; who uuid; kind text; n text; begin
+  if tg_op = 'DELETE' then
+    if old.status <> 'active' then return old; end if;
+    g := old.group_id; who := old.user_id;
+    kind := case when exists (select 1 from group_removed r where r.group_id = g and r.user_id = who) then 'removed' else 'left' end;
+  else
+    if new.status <> 'active' then return new; end if;
+    if tg_op = 'UPDATE' then if old.status = 'active' then return new; end if; end if;
+    if tg_op = 'INSERT' and new.role = 'admin' then return new; end if;
+    g := new.group_id; who := new.user_id; kind := 'joined';
+  end if;
+  -- Nothing to tell when the whole group is being deleted.
+  if exists (select 1 from groups where id = g) then
+    n := coalesce((select clean_text(name) from profiles where id = who), 'একজন সদস্য');
+    insert into group_messages (group_id, user_id, event, body) values (g, null, kind,
+      case kind when 'joined' then n || ' দলে যোগ দিয়েছেন'
+                when 'left' then n || ' দল থেকে বের হয়ে গেছেন'
+                else n || '-কে দল থেকে সরানো হয়েছে' end);
+  end if;
+  return null;
+end $$;
+drop trigger if exists tell_member_change on public.members;
+create trigger tell_member_change after insert or update or delete on public.members for each row execute function public.tell_member_change();
+
+create or replace function public.tell_level_up() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare n int := points_level(group_points(new.group_id)); begin
+  update groups set told_level = n where id = new.group_id and coalesce(told_level, 1) < n;
+  if found then
+    insert into group_messages (group_id, user_id, event, body) values (new.group_id, null, 'level',
+      '🎉 মাশাআল্লাহ! আমাদের দল লেভেল ' || n || '-এ পৌঁছেছে। (Reached level ' || n || ')'
+      || case when n = 5 then ' এখন থেকে ৫০ জন পর্যন্ত সদস্য নেওয়া যাবে।' else '' end);
+  end if;
+  return new;
+end $$;
+
+-- One pinned message for each group.
+alter table public.groups add column if not exists pinned_id bigint references public.group_messages(id) on delete set null;
+create or replace function public.pin_message(p_group uuid, p_id bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) not in ('admin','co') then raise exception 'Admins only'; end if;
+  if p_id is not null and not exists (select 1 from group_messages where id = p_id and group_id = p_group and event is null)
+    then raise exception 'That message is not here'; end if;
+  update groups set pinned_id = p_id where id = p_group;
+end $$;
+create or replace function public.pinned_message(p_group uuid) returns table (id bigint, name text, body text) language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform need_member(p_group);
+  return query select m.id, clean_text(p.name), m.body from groups g join group_messages m on m.id = g.pinned_id join profiles p on p.id = m.user_id where g.id = p_group;
+end $$;
+
+create or replace function public.send_message(p_group uuid, p_body text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare body text := trim(coalesce(p_body, '')); begin
+  perform need_member(p_group);
+  if body = '' then return; end if;
+  if char_length(body) > 500 then raise exception 'A message can be up to 500 letters'; end if;
+  if (select count(*) from group_messages where user_id = auth.uid() and created_at > clock_timestamp() - interval '1 minute') >= 20
+    then raise exception 'Too many messages. Wait a minute.'; end if;
+  insert into group_messages (group_id, user_id, body) values (p_group, auth.uid(), clean_text(body));
+  delete from group_messages m where m.group_id = p_group and m.created_at < now() - interval '90 days'
+    and m.id is distinct from (select pinned_id from groups where id = p_group);
+end $$;
+
+-- Like group_chat, and also says which messages are events. group_chat stays for the older app.
+create or replace function public.group_feed(p_group uuid)
+returns table (id bigint, user_id uuid, name text, body text, sent_at timestamptz, is_me boolean, can_delete boolean, event text)
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare mine text := need_member(p_group); begin
+  return query select * from (
+    select g.id, g.user_id, case when g.user_id is null then 'DeenPartner' else clean_text(p.name) end, g.body, g.created_at,
+      coalesce(g.user_id = auth.uid(), false),
+      coalesce(g.user_id = auth.uid(), false) or mine = 'admin'
+        or (mine = 'co' and not exists (select 1 from members a where a.group_id = p_group and a.user_id = g.user_id and a.role in ('admin','co'))),
+      g.event
+    from group_messages g left join profiles p on p.id = g.user_id
+    where g.group_id = p_group and (g.user_id is null or g.user_id = auth.uid() or (select count(*) from message_reports r where r.message_id = g.id) < 3)
+    order by g.id desc limit 100) x order by 1;
+end $$;
+
+create or replace function public.delete_message(p_id bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare m group_messages; mine text; begin
+  select * into m from group_messages where group_messages.id = p_id;
+  if not found then return; end if;
+  mine := need_member(m.group_id);
+  if m.user_id is distinct from auth.uid() and mine <> 'admin' and not (mine = 'co' and not exists
+    (select 1 from members a where a.group_id = m.group_id and a.user_id = m.user_id and a.role in ('admin','co')))
+    then raise exception 'Admins only'; end if;
+  delete from group_messages where group_messages.id = p_id;
+end $$;
+create or replace function public.report_message(p_id bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare g uuid; begin
+  select group_id into g from group_messages where group_messages.id = p_id and user_id is not null;
+  if not found then return; end if;
+  perform need_member(g);
+  insert into message_reports (message_id, user_id) values (p_id, auth.uid()) on conflict do nothing;
+end $$;
+
+-- An invitation from a co-admin needs no approval, like one from the admin.
+create or replace function public.answer_invite(p_group uuid, p_accept boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare g groups; who uuid; boss boolean; begin
+  select * into g from groups where id = p_group for update;
+  select invited_by into who from group_invites where group_id = p_group and user_id = auth.uid();
+  delete from group_invites where group_id = p_group and user_id = auth.uid();
+  if not p_accept then return; end if;
+  if who is null or not exists (select 1 from members where group_id = p_group and user_id = who and status = 'active')
+    or exists (select 1 from group_removed where group_id = p_group and user_id = auth.uid()) then raise exception 'This invite is no longer valid'; end if;
+  if (select count(*) from members where user_id = auth.uid()) >= 1 then raise exception 'You can be in only one group. Leave it first.'; end if;
+  if (select count(*) from members where group_id = p_group) >= member_limit(p_group) then raise exception 'This group is full'; end if;
+  boss := exists (select 1 from members where group_id = p_group and user_id = who and role in ('admin','co'));
+  insert into members (group_id, user_id, status) values (p_group, auth.uid(), case when g.approval and not boss then 'pending' else 'active' end)
+    on conflict do nothing;
+end $$;
+
+create or replace function public.delete_idle_guests() returns int language plpgsql security definer set search_path = public, pg_temp as $$
+declare ids uuid[]; gids uuid[]; g uuid; begin
+  select coalesce(array_agg(p.id), '{}') into ids from (
+    select p.id from profiles p join auth.users u on u.id = p.id
+    where u.is_anonymous and p.last_seen < now() - interval '90 days' limit 200) p;
+  if cardinality(ids) = 0 then return 0; end if;
+  select coalesce(array_agg(distinct group_id), '{}') into gids from members where user_id = any(ids);
+  delete from auth.users where id = any(ids);
+  foreach g in array gids loop
+    if not exists (select 1 from members where group_id = g and status = 'active') then delete from groups where id = g;
+    elsif not exists (select 1 from members where group_id = g and role = 'admin' and status = 'active') then
+      update members set role = 'admin' where group_id = g and user_id =
+        (select user_id from members where group_id = g and status = 'active' order by (role = 'co') desc, joined_at limit 1);
+    end if;
+  end loop;
+  return cardinality(ids);
+end $$;
+
+revoke execute on function public.tell_member_change(), public.tell_level_up(), public.delete_idle_guests() from public, anon, authenticated;
+revoke execute on function public.set_member_role(uuid, uuid, text), public.pin_message(uuid, bigint), public.pinned_message(uuid), public.group_feed(uuid),
+  public.pending_members(uuid), public.decide_member(uuid, uuid, boolean), public.leave_group(uuid), public.send_message(uuid, text), public.report_message(bigint), public.delete_message(bigint), public.answer_invite(uuid, boolean) from public, anon;
+grant execute on function public.set_member_role(uuid, uuid, text), public.pin_message(uuid, bigint), public.pinned_message(uuid), public.group_feed(uuid),
+  public.pending_members(uuid), public.decide_member(uuid, uuid, boolean), public.leave_group(uuid), public.send_message(uuid, text), public.report_message(bigint), public.delete_message(bigint), public.answer_invite(uuid, boolean) to authenticated;

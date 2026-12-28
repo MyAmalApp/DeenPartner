@@ -26,7 +26,9 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'pending_members' || fn === 'search_groups' || fn === 'my_invites') out = [];
   else if (fn === 'group_versus') out = s.groups.filter(g => g.versus && (g.categories?.includes(a.p_category) ?? true)).map(g => ({ name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true }));
   // Test mode only has you in the group. The full word list lives in the database.
-  else if (fn === 'group_chat') out = (s.chat ?? []).filter(m => m.group === a.p_group).map(m => ({ id: m.id, user_id: 'me', name: s.name, body: m.body, sent_at: m.at, is_me: true, can_delete: true }));
+  else if (fn === 'pin_message') (s as any).pin = a.p_id;
+  else if (fn === 'pinned_message') out = (s.chat ?? []).filter(m => m.id === (s as any).pin && m.group === a.p_group).map(m => ({ id: m.id, name: s.name, body: m.body }));
+  else if (fn === 'group_chat' || fn === 'group_feed') out = (s.chat ?? []).filter(m => m.group === a.p_group).map(m => ({ id: m.id, user_id: 'me', name: s.name, body: m.body, sent_at: m.at, is_me: true, can_delete: true }));
   else if (fn === 'send_message') (s.chat ??= []).push({ id: Date.now(), group: a.p_group, at: new Date().toISOString(), body: String(a.p_body).trim().slice(0, 500).replace(/\S*(fuck|shit|bitch|মাদারচোদ|খানকি|হারামি)\S*/gi, '***') });
   else if (fn === 'delete_message') s.chat = (s.chat ?? []).filter(m => m.id !== a.p_id);
   else if (fn === 'rename_group') Object.assign(group ?? {}, { name: String(a.p_name).trim().slice(0, 40) });
