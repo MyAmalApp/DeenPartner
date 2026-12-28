@@ -1054,3 +1054,42 @@ begin
 end $$;
 revoke execute on function public.rename_group(uuid, text) from public, anon;
 grant execute on function public.rename_group(uuid, text) to authenticated;
+
+-- When a group reaches a new level, the chat says so once. The message has no writer: it is from the app.
+alter table public.group_messages alter column user_id drop not null;
+alter table public.groups add column if not exists told_level int;
+update public.groups set told_level = public.points_level(public.group_points(id)) where told_level is null;
+alter table public.groups alter column told_level set default 1;
+create or replace function public.tell_level_up() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare n int := points_level(group_points(new.group_id)); begin
+  update groups set told_level = n where id = new.group_id and coalesce(told_level, 1) < n;
+  if found then
+    insert into group_messages (group_id, user_id, body) values (new.group_id, null,
+      '🎉 মাশাআল্লাহ! আমাদের দল লেভেল ' || n || '-এ পৌঁছেছে। (Reached level ' || n || ')'
+      || case when n = 5 then ' এখন থেকে ৫০ জন পর্যন্ত সদস্য নেওয়া যাবে।' else '' end);
+  end if;
+  return new;
+end $$;
+drop trigger if exists tell_level_up on public.group_history;
+create trigger tell_level_up after insert or update on public.group_history for each row execute function public.tell_level_up();
+revoke execute on function public.tell_level_up() from public, anon, authenticated;
+
+create or replace function public.group_chat(p_group uuid)
+returns table (id bigint, user_id uuid, name text, body text, sent_at timestamptz, is_me boolean, can_delete boolean)
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare boss boolean; begin
+  boss := need_member(p_group) = 'admin';
+  return query select * from (
+    select g.id, g.user_id, case when g.user_id is null then 'DeenPartner' else clean_text(p.name) end, g.body, g.created_at,
+      coalesce(g.user_id = auth.uid(), false), boss or coalesce(g.user_id = auth.uid(), false)
+    from group_messages g left join profiles p on p.id = g.user_id
+    where g.group_id = p_group and (g.user_id is null or g.user_id = auth.uid() or (select count(*) from message_reports r where r.message_id = g.id) < 3)
+    order by g.id desc limit 100) x order by 1;
+end $$;
+create or replace function public.delete_message(p_id bigint) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare m group_messages; begin
+  select * into m from group_messages where group_messages.id = p_id;
+  if not found then return; end if;
+  if need_member(m.group_id) <> 'admin' and m.user_id is distinct from auth.uid() then raise exception 'Admins only'; end if;
+  delete from group_messages where group_messages.id = p_id;
+end $$;

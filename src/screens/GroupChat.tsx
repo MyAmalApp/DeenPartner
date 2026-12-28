@@ -82,7 +82,7 @@ export default function GroupChat({ group }: { group: string }) {
             {chosen === m.id && (
               <View style={{ flexDirection: 'row', gap: 8, justifyContent: m.is_me ? 'flex-end' : 'flex-start' }}>
                 {m.can_delete && <Chip label={t('chatDelete')} onPress={() => act('delete_message', m.id)} />}
-                {!m.is_me && (reported.includes(m.id) ? <T size={12} w="bold" color={c.goldText}>{t('chatReported')}</T> : <Chip label={t('chatReport')} onPress={() => act('report_message', m.id)} />)}
+                {!m.is_me && !!m.user_id && (reported.includes(m.id) ? <T size={12} w="bold" color={c.goldText}>{t('chatReported')}</T> : <Chip label={t('chatReport')} onPress={() => act('report_message', m.id)} />)}
               </View>
             )}
           </View>
