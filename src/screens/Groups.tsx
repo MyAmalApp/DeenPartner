@@ -4,10 +4,11 @@ import { db, Group, hasSession, rpc, signIn, sync } from '../api';
 import { weekStart } from '../compete';
 import { dayKey, offset, useApp } from '../store';
 import { Card, Chip, Icon, Select, T, Tap } from '../ui';
+import { LevelBadge } from '../badges';
 import { useField } from './Worship';
 import { FindGroups, useFind } from './Find';
 import { Badge } from '../inbox';
-import { KINDS, kindKey, LevelBadge, useCards } from './GroupCard';
+import { KINDS, kindKey, useCards } from './GroupCard';
 
 export const from = (period: number) => { const today = dayKey(offset(0)); return [today, weekStart(), `${today.slice(0, 7)}-01`, '2000-01-01'][period]; };
 
@@ -60,7 +61,7 @@ export default function Groups() {
       </View>
       {groups.map(g => (
         <Tap key={g.id} onPress={() => (g.status === 'active' ? openGroup(g) : load())} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
-          {!!cards[g.id] && <LevelBadge level={cards[g.id].level} size={36} />}
+          {!!cards[g.id] && <LevelBadge level={cards[g.id].level} size={50} icon={cards[g.id].icon} color={cards[g.id].color} />}
           <View style={{ flex: 1 }}><T w="black">{g.name}</T><T size={12} color={c.muted}>{t(kindKey(g.type))} · {g.status === 'active' ? `${g.members} ${t('membersWord')}` : t('waiting')}</T></View>
           <Badge count={inbox.joins[g.id] ?? 0} />
           <Icon name="chevron-right" />

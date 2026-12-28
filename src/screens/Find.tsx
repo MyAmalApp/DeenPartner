@@ -3,10 +3,11 @@ import { TextInput, View } from 'react-native';
 import { db, memberLimit, rpc, signIn, sync } from '../api';
 import { useApp } from '../store';
 import { Card, Chip, T } from '../ui';
+import { LevelBadge } from '../badges';
 import { useField } from './Worship';
 import { useAction } from './Groups';
 import type { Friend } from './Friends';
-import { GroupInfo, kindKey, LevelBadge, useCards } from './GroupCard';
+import { GroupInfo, kindKey, useCards } from './GroupCard';
 
 type Found = { id: string; name: string; type: string; code: string; members: number; friends: number; district: string | null; approval: boolean };
 
@@ -56,7 +57,7 @@ export function FindGroups({ find }: { find: ReturnType<typeof useFind> }) {
           return (
             <View key={g.id} style={{ gap: 10, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                {!!info && <LevelBadge level={info.level} />}
+                {!!info && <LevelBadge level={info.level} size={56} icon={info.icon} color={info.color} />}
                 <View style={{ flex: 1, gap: 2 }}>
                   <T w="black">{g.name}</T>
                   <T size={12} color={c.muted}>{t(kindKey(g.type))} · {g.members}/{memberLimit(info?.level)} {t('membersWord')}{g.district ? ` · ${g.district}` : ''}</T>

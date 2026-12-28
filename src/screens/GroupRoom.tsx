@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Share, TextInput, View } from 'react-native';
+import { Image, ScrollView, Share, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db, Group, groupRanking, memberLimit, TeamRow, Milestone, Row, rpc, sync } from '../api';
 import { CATS, Cat, PERIODS } from '../compete';
 import { dayKey, offset, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Select, T, Tap } from '../ui';
+import { BADGE_COLORS, BADGE_ICONS, LevelBadge, useMeaning } from '../badges';
+import { ICONS } from '../badgeArt';
 import { useField } from './Worship';
 import { from, useAction } from './Groups';
 import { Avatar } from './Board';
@@ -110,6 +112,9 @@ export default function GroupRoom() {
   );
 
   const [detailsAt, setDetailsAt] = useState(0);
+  const [badgeError, setBadgeError] = useState('');
+  const [peek, setPeek] = useState('');
+  const meaning = useMeaning();
   const info = useCards([g.id], `${detailsAt}|${rows.length}|${Number(rows[0]?.group_total ?? 0)}`)[g.id];
   const [about, setAbout] = useState<string | null>(null);
   const [kind, setKind] = useState(g.type);
@@ -128,6 +133,20 @@ export default function GroupRoom() {
   });
 
   const [showCard, setShowCard] = useState(false);
+
+  // Tapping says what it stands for; an open one is also saved.
+  const pick = (x: { level: number; en: string[]; bn: string[] }, level: number, icon: string | null, color: number | null) => {
+    setBadgeError('');
+    if (x.level > level) return setPeek(`🔒 ${meaning(x)}\n${t('opensAt')} ${x.level}`);
+    setPeek(meaning(x));
+    run(async () => {
+      try { await rpc('set_group_badge', { p_group: g.id, p_icon: icon, p_color: color }); } catch (e) {
+        const m = (e as Error).message;
+        return setBadgeError(/set_group_badge/.test(m) ? t('newNeedSql') : m);
+      }
+      setDetailsAt(n => n + 1);
+    });
+  };
 
   const goal = goals?.[0];
   const left = goal ? Math.max(0, goal.target - Number(goal.done)) : 0;
@@ -173,6 +192,7 @@ export default function GroupRoom() {
         <View style={{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Tap label="Back" onPress={() => openGroup(null)} style={{ width: 40, height: 40, justifyContent: 'center' }}><Icon name="arrow-left" color="#fff" /></Tap>
+            {!!info && <Tap label={t('badgeWord')} onPress={() => setShowCard(!showCard)} style={{ marginRight: 4 }}><LevelBadge level={info.level} size={46} icon={info.icon} color={info.color} /></Tap>}
             <Tap label={t('groupDetails')} accessibilityState={{ expanded: showCard }} onPress={() => setShowCard(!showCard)} style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <T size={19} w="black" color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{g.name}</T>
@@ -369,6 +389,33 @@ export default function GroupRoom() {
         </>}
 
         {page === 'more' && <>
+          {admin && !!info && (
+            <Card>
+              <T w="black">{t('badgeWord')}</T>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <LevelBadge level={info.level} size={88} icon={info.icon} color={info.color} />
+                <T size={12} color={c.muted} style={{ flex: 1 }}>{t('badgePick')}</T>
+              </View>
+              {!!peek && <View style={{ padding: 10, borderRadius: 12, backgroundColor: c.goldSoft }}><T size={13} w="bold" color={c.goldText}>{peek}</T></View>}
+              <Line>{BADGE_ICONS.map(x => {
+                const locked = x.level > info.level;
+                return (
+                  <Tap key={x.id} label={`${t('badgeWord')} ${x.id}`} accessibilityState={{ selected: info.icon === x.id }} onPress={() => pick(x, info.level, info.icon === x.id ? null : x.id, info.color ?? null)}
+                    style={{ width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#15503D', borderWidth: info.icon === x.id ? 3 : 0, borderColor: c.gold }}>
+                    <Image source={{ uri: ICONS[x.id] }} style={{ width: 34, height: 34, opacity: locked ? 0.25 : 1 }} />
+                    {locked && <View style={{ position: 'absolute' }}><Icon name="lock" size={18} color="#fff" /></View>}
+                  </Tap>
+                );
+              })}</Line>
+              <Line>{BADGE_COLORS.map((x, i) => (
+                <Tap key={x.hex} label={`${t('badgeColor')} ${i + 1}`} accessibilityState={{ selected: info.color === i }} onPress={() => pick(x, info.level, info.icon ?? null, info.color === i ? null : i)}
+                  style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: x.hex, borderWidth: info.color === i ? 3 : 0, borderColor: c.gold, alignItems: 'center', justifyContent: 'center' }}>
+                  {x.level > info.level && <Icon name="lock" size={16} color="#fff" />}
+                </Tap>
+              ))}</Line>
+              {!!badgeError && <T size={12} w="bold" color={c.goldText}>{badgeError}</T>}
+            </Card>
+          )}
           {admin && !!info && (
             <Card>
               <T w="black">{t('groupDetails')}</T>

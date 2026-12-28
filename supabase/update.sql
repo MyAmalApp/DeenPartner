@@ -1280,3 +1280,47 @@ revoke execute on function public.set_member_role(uuid, uuid, text), public.pin_
   public.pending_members(uuid), public.decide_member(uuid, uuid, boolean), public.leave_group(uuid), public.send_message(uuid, text), public.report_message(bigint), public.delete_message(bigint), public.answer_invite(uuid, boolean) from public, anon;
 grant execute on function public.set_member_role(uuid, uuid, text), public.pin_message(uuid, bigint), public.pinned_message(uuid), public.group_feed(uuid),
   public.pending_members(uuid), public.decide_member(uuid, uuid, boolean), public.leave_group(uuid), public.send_message(uuid, text), public.report_message(bigint), public.delete_message(bigint), public.answer_invite(uuid, boolean) to authenticated;
+
+-- A group's own badge: an icon and a colour that its admin picks. More of them open as the group levels up.
+alter table public.groups add column if not exists badge_icon text;
+alter table public.groups add column if not exists badge_color int;
+alter table public.groups alter column badge_color drop not null;
+alter table public.groups alter column badge_color drop default;
+create or replace function public.badge_icon_level(p text) returns int language sql immutable as $$
+  select case when p in ('mosque','crescent','kaaba','leaf','tree','star','shield') then 1
+    when p in ('book','lantern','mountain','river') then 5 when p in ('hills','sunrise','palm','forest') then 10
+    when p in ('flame','geometric','flag') then 15 when p in ('crown','trophy','diamond') then 20 end
+$$;
+create or replace function public.badge_color_level(p int) returns int language sql immutable as $$
+  select case when p in (0,1,6,7) then 1 when p in (2,3) then 5 when p in (4,5) then 10 when p = 8 then 15 when p = 9 then 20 end
+$$;
+-- A null icon or colour means the badge keeps its usual look there.
+create or replace function public.set_group_badge(p_group uuid, p_icon text, p_color int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare lv int; begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  lv := points_level(group_points(p_group));
+  if (p_icon is not null and badge_icon_level(p_icon) is null) or (p_color is not null and badge_color_level(p_color) is null)
+    then raise exception 'Unknown badge'; end if;
+  if coalesce(badge_icon_level(p_icon), 1) > lv or coalesce(badge_color_level(p_color), 1) > lv then raise exception 'This opens at a higher level'; end if;
+  update groups set badge_icon = p_icon, badge_color = p_color where id = p_group;
+end $$;
+create or replace function public.group_badges(p_ids uuid[]) returns table (id uuid, icon text, color int)
+language sql security definer set search_path = public, pg_temp as $$
+  select g.id, g.badge_icon, g.badge_color from groups g where g.id = any(p_ids[1:50]) and (g.badge_icon is not null or g.badge_color is not null)
+$$;
+revoke execute on function public.set_group_badge(uuid, text, int), public.group_badges(uuid[]), public.badge_icon_level(text), public.badge_color_level(int) from public, anon;
+grant execute on function public.set_group_badge(uuid, text, int), public.group_badges(uuid[]) to authenticated;
+
+create or replace function public.tell_level_up() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare n int := points_level(group_points(new.group_id)); was int; begin
+  select coalesce(told_level, 1) into was from groups where id = new.group_id for update;
+  if was < n then
+    update groups set told_level = n where id = new.group_id;
+    insert into group_messages (group_id, user_id, event, body) values (new.group_id, null, 'level',
+      '🎉 মাশাআল্লাহ! আমাদের দল লেভেল ' || n || '-এ পৌঁছেছে। (Reached level ' || n || ')'
+      || case when exists (select 1 from unnest(array[5,10,15,20]) u where u > was and u <= n) then ' 🔓 ব্যাজের নতুন আইকন আর রং খুলেছে।' else '' end
+      || case when was < 5 and n >= 5 then ' এখন থেকে ৫০ জন পর্যন্ত সদস্য নেওয়া যাবে।' else '' end);
+  end if;
+  return new;
+end $$;
+revoke execute on function public.tell_level_up() from public, anon, authenticated;

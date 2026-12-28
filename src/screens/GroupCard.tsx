@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { memberLimit, rpc } from '../api';
 import { useApp } from '../store';
-import { Bar, Icon, T } from '../ui';
+import { Bar, T, Tap } from '../ui';
+import { BADGE_COLORS, BADGE_ICONS, LevelBadge, useMeaning } from '../badges';
 
-export type Info = { id: string; name: string; type: string; description: string; level: number; points: number | null; members: number; approval: boolean; district: string | null };
+export type Info = { id: string; name: string; type: string; description: string; level: number; points: number | null; members: number; approval: boolean; district: string | null; icon?: string | null; color?: number | null };
 export const KIND = { community: 'tCommunity', family: 'tFamily', friends: 'tFriends' } as const;
 export const KINDS = ['community', 'family', 'friends'] as const;
 export const kindKey = (type: string) => KIND[type as keyof typeof KIND] ?? 'tCommunity';
@@ -16,24 +17,25 @@ export function useCards(ids: string[], again?: unknown) {
   useEffect(() => {
     if (!key) return;
     let live = true;
-    rpc<Info[]>('group_cards', { p_ids: key.split(',') }).then(list => { if (live && list) setCards(Object.fromEntries(list.map(x => [x.id, x]))); }, () => {});
+    const ids = key.split(',');
+    // The badge is asked for separately: an older database has the card but no badges.
+    Promise.all([
+      rpc<Info[]>('group_cards', { p_ids: ids }),
+      rpc<{ id: string; icon: string; color: number }[]>('group_badges', { p_ids: ids }).catch(() => []),
+    ]).then(([list, badges]) => {
+      if (!live || !list) return;
+      setCards(Object.fromEntries(list.map(x => { const b = (badges ?? []).find(y => y.id === x.id); return [x.id, { ...x, icon: b?.icon, color: b?.color }]; })));
+    }, () => {});
     return () => { live = false; };
   }, [key, again]);
   return cards;
 }
 
-export function LevelBadge({ level, size = 44 }: { level: number; size?: number }) {
-  const { c } = useApp();
-  return (
-    <View accessibilityLabel={`Level ${level}`} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ position: 'absolute' }}><Icon name="shield" size={size} color={c.gold} /></View>
-      <T size={size * 0.34} w="black" color="#fff">{level}</T>
-    </View>
-  );
-}
-
 // Everything about one group: who it is for, how to join and how far it has come.
 export function GroupInfo({ info, bare }: { info: Info; bare?: boolean }) {
+  const [about, setAbout] = useState(false);
+  const meaning = useMeaning();
+  const chosen = BADGE_ICONS.find(x => x.id === info.icon);
   const { c, t } = useApp();
   const from = 500 * info.level * (info.level - 1), next = 500 * info.level * (info.level + 1);
   const rows = [
@@ -45,12 +47,18 @@ export function GroupInfo({ info, bare }: { info: Info; bare?: boolean }) {
   return (
     <View style={{ gap: 8 }}>
       {!bare && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <LevelBadge level={info.level} size={52} />
+        <Tap label={t('badgeWord')} onPress={() => setAbout(!about)}><LevelBadge level={info.level} size={72} icon={info.icon} color={info.color} /></Tap>
         <View style={{ flex: 1 }}>
           <T size={18} w="black">{info.name}</T>
           <T size={12} color={c.muted}>{t('levelWord')} {info.level}</T>
         </View>
       </View>}
+      {about && !bare && (
+        <View style={{ padding: 10, borderRadius: 12, backgroundColor: c.goldSoft, gap: 4 }}>
+          <T size={13} w="bold" color={c.goldText}>{chosen ? meaning(chosen) : t('noIcon')}</T>
+          {info.color != null && !!BADGE_COLORS[info.color] && <T size={12} color={c.goldText}>{meaning(BADGE_COLORS[info.color])}</T>}
+        </View>
+      )}
       {!!info.description && <T style={{ lineHeight: 21 }}>{info.description}</T>}
       {rows.map(([k, v]) => (
         <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, borderBottomWidth: 1, borderColor: c.line, paddingBottom: 4 }}>
