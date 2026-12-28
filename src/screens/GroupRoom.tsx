@@ -112,9 +112,16 @@ export default function GroupRoom() {
   const [about, setAbout] = useState<string | null>(null);
   const [kind, setKind] = useState(g.type);
   const [detailsSaved, setDetailsSaved] = useState(false);
+  const [newName, setNewName] = useState(g.name);
   const saveDetails = () => run(async () => {
+    const name = newName.trim().replace(/\s+/g, ' ');
+    if (name !== g.name) {
+      try { await rpc('rename_group', { p_group: g.id, p_name: name }); } catch (e) {
+        throw /rename_group/.test((e as Error).message) ? new Error(t('renameNeedSql')) : e;
+      }
+    }
     await rpc('set_group_info', { p_group: g.id, p_type: kind, p_description: about ?? info?.description ?? '' });
-    openGroup({ ...g, type: kind });
+    openGroup({ ...g, name, type: kind });
     setDetailsSaved(true); setDetailsAt(n => n + 1);
   });
 
@@ -356,6 +363,8 @@ export default function GroupRoom() {
           {admin && !!info && (
             <Card>
               <T w="black">{t('groupDetails')}</T>
+              <T size={11} w="bold" color={c.muted}>{t('groupNameLabel')}</T>
+              <TextInput {...field} accessibilityLabel={t('groupNameLabel')} value={newName} onChangeText={v => { setNewName(v); setDetailsSaved(false); }} maxLength={40} />
               <Select label={t('groupKind')} value={kind} options={KINDS.map(x => ({ id: x as string, name: t(kindKey(x)) }))} onChange={x => { setKind(x); setDetailsSaved(false); }} />
               <TextInput {...field} value={about ?? info.description} onChangeText={v => { setAbout(v); setDetailsSaved(false); }} placeholder={t('aboutGroup')} maxLength={150} multiline />
               <Chip on label={busy ? '…' : t('saveDetails')} onPress={saveDetails} />

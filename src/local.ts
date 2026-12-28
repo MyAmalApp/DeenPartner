@@ -29,6 +29,7 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'group_chat') out = (s.chat ?? []).filter(m => m.group === a.p_group).map(m => ({ id: m.id, user_id: 'me', name: s.name, body: m.body, sent_at: m.at, is_me: true, can_delete: true }));
   else if (fn === 'send_message') (s.chat ??= []).push({ id: Date.now(), group: a.p_group, at: new Date().toISOString(), body: String(a.p_body).trim().slice(0, 500).replace(/\S*(fuck|shit|bitch|মাদারচোদ|খানকি|হারামি)\S*/gi, '***') });
   else if (fn === 'delete_message') s.chat = (s.chat ?? []).filter(m => m.id !== a.p_id);
+  else if (fn === 'rename_group') Object.assign(group ?? {}, { name: String(a.p_name).trim().slice(0, 40) });
   else if (fn === 'set_group_info') Object.assign(group ?? {}, { type: a.p_type, description: String(a.p_description ?? '').trim().slice(0, 150) });
   else if (fn === 'group_cards') out = s.groups.filter(g => a.p_ids.includes(g.id)).map(g => {
     const points = s.rows.reduce((n, r) => n + (r.category === 'quran' ? r.count * 10 : r.count), 0);

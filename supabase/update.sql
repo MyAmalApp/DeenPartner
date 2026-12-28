@@ -1042,3 +1042,15 @@ $$;
 revoke execute on function public.member_limit(uuid), public.keep_tournament_score(), public.tournament_ranks(date) from public, anon, authenticated;
 revoke execute on function public.join_tournament(uuid), public.tournament_divisions(date), public.tournament_badges(uuid) from public, anon;
 grant execute on function public.join_tournament(uuid), public.tournament_divisions(date), public.tournament_badges(uuid) to authenticated;
+
+-- Renaming a group. Only its admin, and never to a name with a bad word.
+create or replace function public.rename_group(p_group uuid, p_name text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare n text := trim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  if char_length(n) not between 2 and 40 then raise exception 'A group name needs 2 to 40 letters'; end if;
+  if clean_text(n) <> n then raise exception 'Please choose another name'; end if;
+  update groups set name = n where id = p_group;
+end $$;
+revoke execute on function public.rename_group(uuid, text) from public, anon;
+grant execute on function public.rename_group(uuid, text) to authenticated;
