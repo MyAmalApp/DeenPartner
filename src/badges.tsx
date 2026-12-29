@@ -1,7 +1,8 @@
-import { Image, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Image, LayoutRectangle, View } from 'react-native';
 import { FRAMES, ICONS } from './badgeArt';
 import { useApp } from './store';
-import { T } from './ui';
+import { Card, Icon, T, Tap } from './ui';
 
 // Each icon and colour: its name, what it stands for, and the group level that opens it.
 type Choice = { id: string; level: number; en: [string, string]; bn: [string, string] };
@@ -71,4 +72,90 @@ export function LevelBadge({ level, size = 44, icon, color }: { level: number; s
 export function useMeaning() {
   const { data } = useApp();
   return (x: { en: string[]; bn: string[] }) => { const [name, mean] = data.lang === 'en' ? x.en : x.bn; return `${name}: ${mean}`; };
+}
+
+// A small floating bubble. It goes away by itself, so it never takes room on the page.
+export function useTip() {
+  const [tip, setTip] = useState<{ id: string; text: string } | null>(null);
+  useEffect(() => { if (!tip) return; const timer = setTimeout(() => setTip(null), 3500); return () => clearTimeout(timer); }, [tip]);
+  return [tip, setTip] as const;
+}
+export function Tip({ text, arrow, up }: { text: string; arrow: number; up?: boolean }) {
+  const point = <View style={{ width: 10, height: 10, marginLeft: arrow - 5, backgroundColor: '#1D2B25', transform: [{ rotate: '45deg' }], [up ? 'marginBottom' : 'marginTop']: -5 }} />;
+  return (
+    <View accessibilityLiveRegion="polite">
+      {up && point}
+      <View style={{ backgroundColor: '#1D2B25', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 }}>
+        <T size={12} w="bold" color="#FFF8E6">{text}</T>
+      </View>
+      {!up && point}
+    </View>
+  );
+}
+
+// The admin's choice of icon and colour: two drop-downs beside the badge.
+export function BadgePicker({ level, icon, color, error, onPick }: { level: number; icon: string | null; color: number | null; error: string; onPick: (icon: string | null, color: number | null) => void }) {
+  const { c, t } = useApp();
+  const meaning = useMeaning();
+  const [open, setOpen] = useState<'' | 'icon' | 'color'>('');
+  const [tip, setTip] = useTip();
+  const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
+  const cells = useRef<Record<string, LayoutRectangle>>({});
+  // Tapping says what it stands for; an open one is also chosen.
+  const tap = (id: string, x: Choice | (typeof BADGE_COLORS)[number], choose: () => void) => {
+    const locked = x.level > level;
+    setTip({ id, text: locked ? `🔒 ${meaning(x)}\n${t('opensAt')} ${x.level}` : meaning(x) });
+    if (!locked) choose();
+  };
+  const name = (x?: { en: string[]; bn: string[] }) => (x ? meaning(x).split(':')[0] : '—');
+  const drop = (key: 'icon' | 'color', label: string, value: string, dot?: string) => (
+    <Tap label={label} accessibilityState={{ expanded: open === key }} onPress={() => { setTip(null); setOpen(open === key ? '' : key); }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 38, paddingHorizontal: 12, borderRadius: 12, backgroundColor: c.soft }}>
+      <T size={11} color={c.muted}>{label}</T>
+      {!!dot && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: dot }} />}
+      <T size={13} w="bold" numberOfLines={1} style={{ flex: 1 }}>{value}</T>
+      <Icon name={open === key ? 'chevron-up' : 'chevron-down'} size={18} />
+    </Tap>
+  );
+  const at = tip ? cells.current[tip.id] : undefined;
+  const bubble = Math.min(210, width);
+  const left = at ? Math.max(0, Math.min(width - bubble, at.x + at.width / 2 - bubble / 2)) : 0;
+  return (
+    <Card>
+      <T w="black">{t('badgeWord')}</T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <LevelBadge level={level} size={72} icon={icon} color={color} />
+        <View style={{ flex: 1, gap: 8 }}>
+          {drop('icon', t('badgeIcon'), name(BADGE_ICONS.find(x => x.id === icon)))}
+          {drop('color', t('badgeColor'), name(BADGE_COLORS[color ?? -1]), BADGE_COLORS[color ?? -1]?.hex)}
+        </View>
+      </View>
+      {!!open && (
+        <View onLayout={e => { setWidth(e.nativeEvent.layout.width); setHeight(e.nativeEvent.layout.height); }} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+          {open === 'icon' && BADGE_ICONS.map(x => (
+            <Tap key={x.id} label={`${t('badgeWord')} ${x.id}`} accessibilityState={{ selected: icon === x.id }} onLayout={e => { cells.current[x.id] = e.nativeEvent.layout; }}
+              onPress={() => tap(x.id, x, () => onPick(icon === x.id ? null : x.id, color))}
+              style={{ width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#15503D', borderWidth: icon === x.id ? 3 : 0, borderColor: c.gold }}>
+              <Image source={{ uri: ICONS[x.id] }} style={{ width: 28, height: 28, opacity: x.level > level ? 0.25 : 1 }} />
+              {x.level > level && <View style={{ position: 'absolute' }}><Icon name="lock" size={16} color="#fff" /></View>}
+            </Tap>
+          ))}
+          {open === 'color' && BADGE_COLORS.map((x, i) => (
+            <Tap key={x.hex} label={`${t('badgeColor')} ${i + 1}`} accessibilityState={{ selected: color === i }} onLayout={e => { cells.current[x.hex] = e.nativeEvent.layout; }}
+              onPress={() => tap(x.hex, x, () => onPick(icon, color === i ? null : i))}
+              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: x.hex, borderWidth: color === i ? 3 : 0, borderColor: c.gold, alignItems: 'center', justifyContent: 'center' }}>
+              {x.level > level && <Icon name="lock" size={16} color="#fff" />}
+            </Tap>
+          ))}
+          {!!tip && !!at && (
+            <View pointerEvents="none" style={{ position: 'absolute', left, width: bubble, bottom: height - at.y + 2, zIndex: 10, elevation: 10 }}>
+              <Tip text={tip.text} arrow={at.x + at.width / 2 - left} />
+            </View>
+          )}
+        </View>
+      )}
+      {!!error && <T size={12} w="bold" color={c.goldText}>{error}</T>}
+    </Card>
+  );
 }

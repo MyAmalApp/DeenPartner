@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { memberLimit, rpc } from '../api';
 import { useApp } from '../store';
 import { Bar, T, Tap } from '../ui';
-import { BADGE_COLORS, BADGE_ICONS, LevelBadge, useMeaning } from '../badges';
+import { BADGE_COLORS, BADGE_ICONS, LevelBadge, Tip, useMeaning, useTip } from '../badges';
 
 export type Info = { id: string; name: string; type: string; description: string; level: number; points: number | null; members: number; approval: boolean; district: string | null; icon?: string | null; color?: number | null };
 export const KIND = { community: 'tCommunity', family: 'tFamily', friends: 'tFriends' } as const;
@@ -33,7 +33,7 @@ export function useCards(ids: string[], again?: unknown) {
 
 // Everything about one group: who it is for, how to join and how far it has come.
 export function GroupInfo({ info, bare }: { info: Info; bare?: boolean }) {
-  const [about, setAbout] = useState(false);
+  const [tip, setTip] = useTip();
   const meaning = useMeaning();
   const chosen = BADGE_ICONS.find(x => x.id === info.icon);
   const { c, t } = useApp();
@@ -46,19 +46,16 @@ export function GroupInfo({ info, bare }: { info: Info; bare?: boolean }) {
   ];
   return (
     <View style={{ gap: 8 }}>
-      {!bare && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Tap label={t('badgeWord')} onPress={() => setAbout(!about)}><LevelBadge level={info.level} size={72} icon={info.icon} color={info.color} /></Tap>
+      {!bare && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, zIndex: 10 }}>
+        <Tap label={t('badgeWord')} onPress={() => setTip(tip ? null : {
+          id: 'card', text: [chosen ? meaning(chosen) : t('noIcon'), info.color != null && BADGE_COLORS[info.color] && meaning(BADGE_COLORS[info.color])].filter(Boolean).join('\n'),
+        })}><LevelBadge level={info.level} size={72} icon={info.icon} color={info.color} /></Tap>
         <View style={{ flex: 1 }}>
           <T size={18} w="black">{info.name}</T>
           <T size={12} color={c.muted}>{t('levelWord')} {info.level}</T>
         </View>
+        {!!tip && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 76, width: 230, zIndex: 30, elevation: 30 }}><Tip text={tip.text} arrow={36} up /></View>}
       </View>}
-      {about && !bare && (
-        <View style={{ padding: 10, borderRadius: 12, backgroundColor: c.goldSoft, gap: 4 }}>
-          <T size={13} w="bold" color={c.goldText}>{chosen ? meaning(chosen) : t('noIcon')}</T>
-          {info.color != null && !!BADGE_COLORS[info.color] && <T size={12} color={c.goldText}>{meaning(BADGE_COLORS[info.color])}</T>}
-        </View>
-      )}
       {!!info.description && <T style={{ lineHeight: 21 }}>{info.description}</T>}
       {rows.map(([k, v]) => (
         <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, borderBottomWidth: 1, borderColor: c.line, paddingBottom: 4 }}>
