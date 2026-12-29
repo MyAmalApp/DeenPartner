@@ -83,7 +83,7 @@ export default function GroupChat({ group, staff }: { group: string; staff: bool
     try { await rpc('pin_message', { p_group: group, p_id: id }); setChosen(0); await load(); } catch (e) { fail(e); }
   };
   const red = data.dark ? '#FF8A80' : '#C62828';
-  const tone = (event: string) => (event === 'joined' ? c.green : event === 'level' ? c.goldText : red);
+  const tone = (event: string) => (event === 'joined' ? c.green : event === 'left' || event === 'removed' ? red : c.goldText);
   const time = (at: string) => new Date(at).toLocaleString(data.lang === 'en' ? 'en-US' : 'bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
   return (

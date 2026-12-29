@@ -1324,3 +1324,144 @@ declare n int := points_level(group_points(new.group_id)); was int; begin
   return new;
 end $$;
 revoke execute on function public.tell_level_up() from public, anon, authenticated;
+
+-- Group khatm: members share the 30 paras between them. Only para numbers are kept.
+create table if not exists public.khatms (
+  id bigint generated always as identity primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  created_at timestamptz not null default clock_timestamp(), finished_at timestamptz);
+create unique index if not exists khatms_one_open on public.khatms (group_id) where finished_at is null;
+create table if not exists public.khatm_parts (
+  khatm_id bigint not null references public.khatms(id) on delete cascade,
+  para int not null check (para between 1 and 30),
+  user_id uuid references public.profiles(id) on delete set null,
+  done_at timestamptz, primary key (khatm_id, para));
+alter table public.khatms enable row level security;
+alter table public.khatm_parts enable row level security;
+
+create or replace function public.open_khatm(p_group uuid) returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
+declare k bigint; begin
+  select id into k from khatms where group_id = p_group and finished_at is null for update;
+  if k is null then raise exception 'No khatm is running'; end if;
+  return k;
+end $$;
+create or replace function public.start_khatm(p_group uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) not in ('admin','co') then raise exception 'Admins only'; end if;
+  insert into khatms (group_id) values (p_group) on conflict do nothing;
+  if found then
+    insert into group_messages (group_id, user_id, event, body) values (p_group, null, 'khatm', '📖 নতুন গ্রুপ খতম শুরু হয়েছে। প্ল্যান ট্যাব থেকে নিজের পারা বেছে নিন।');
+  end if;
+end $$;
+create or replace function public.cancel_khatm(p_group uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if need_member(p_group) <> 'admin' then raise exception 'Admins only'; end if;
+  delete from khatms where group_id = p_group and finished_at is null;
+end $$;
+create or replace function public.take_para(p_group uuid, p_para int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare k bigint; begin
+  perform need_member(p_group);
+  k := open_khatm(p_group);
+  if p_para is null or p_para not between 1 and 30 then raise exception 'No such para'; end if;
+  if (select count(*) from khatm_parts where khatm_id = k and user_id = auth.uid() and done_at is null) >= 5
+    then raise exception 'Finish one of your paras first'; end if;
+  insert into khatm_parts (khatm_id, para, user_id) values (k, p_para, auth.uid()) on conflict do nothing;
+  if not found then raise exception 'Someone already took that para'; end if;
+end $$;
+-- Gives back an unread para: your own, or anyone's if you run the group.
+create or replace function public.drop_para(p_group uuid, p_para int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare r text; k bigint; begin
+  r := need_member(p_group);
+  k := open_khatm(p_group);
+  delete from khatm_parts where khatm_id = k and para = p_para and done_at is null and (user_id = auth.uid() or r in ('admin','co'));
+end $$;
+create or replace function public.finish_para(p_group uuid, p_para int, p_done boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare k bigint; n int; begin
+  perform need_member(p_group);
+  k := open_khatm(p_group);
+  update khatm_parts set done_at = case when p_done then clock_timestamp() end where khatm_id = k and para = p_para and user_id = auth.uid();
+  if not found then raise exception 'That para is not yours'; end if;
+  if (select count(*) from khatm_parts where khatm_id = k and done_at is not null) = 30 then
+    update khatms set finished_at = clock_timestamp() where id = k;
+    select count(*) into n from khatms where group_id = p_group and finished_at is not null;
+    insert into group_messages (group_id, user_id, event, body) values (p_group, null, 'khatm', '🎉 আলহামদুলিল্লাহ! আমাদের দলের ' || n || ' নম্বর খতম সম্পন্ন হয়েছে।');
+  end if;
+end $$;
+create or replace function public.khatm_state(p_group uuid) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare k bigint; begin
+  perform need_member(p_group);
+  select id into k from khatms where group_id = p_group and finished_at is null;
+  return jsonb_build_object('active', k is not null,
+    'finished', (select count(*) from khatms where group_id = p_group and finished_at is not null),
+    'parts', coalesce((select jsonb_agg(jsonb_build_object('para', x.para, 'name', coalesce(clean_text(p.name), '—'), 'mine', coalesce(x.user_id = auth.uid(), false), 'done', x.done_at is not null) order by x.para)
+      from khatm_parts x left join profiles p on p.id = x.user_id where x.khatm_id = k), '[]'::jsonb));
+end $$;
+-- Someone who leaves gives their unread paras back.
+create or replace function public.free_khatm_parts() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  delete from khatm_parts x using khatms k where k.id = x.khatm_id and k.group_id = old.group_id and k.finished_at is null and x.user_id = old.user_id and x.done_at is null;
+  return old;
+end $$;
+drop trigger if exists free_khatm_parts on public.members;
+create trigger free_khatm_parts after delete on public.members for each row execute function public.free_khatm_parts();
+
+-- Group polls. Members see the totals, never who chose what.
+create table if not exists public.group_polls (
+  id bigint generated always as identity primary key,
+  group_id uuid not null references public.groups(id) on delete cascade,
+  question text not null, options text[] not null,
+  created_at timestamptz not null default clock_timestamp(), closed_at timestamptz);
+create table if not exists public.poll_votes (
+  poll_id bigint not null references public.group_polls(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  choice int not null, primary key (poll_id, user_id));
+alter table public.group_polls enable row level security;
+alter table public.poll_votes enable row level security;
+
+create or replace function public.create_poll(p_group uuid, p_question text, p_options text[]) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare q text := trim(coalesce(p_question, '')); o text[]; begin
+  if need_member(p_group) not in ('admin','co') then raise exception 'Admins only'; end if;
+  select array_agg(clean_text(trim(x.t)) order by x.i) into o from unnest(p_options) with ordinality x(t, i) where trim(coalesce(x.t, '')) <> '';
+  if char_length(q) < 3 or char_length(q) > 150 then raise exception 'Write a question'; end if;
+  if coalesce(array_length(o, 1), 0) not between 2 and 4 then raise exception 'Give 2 to 4 choices'; end if;
+  if exists (select 1 from unnest(o) c where char_length(c) > 60) then raise exception 'A choice is too long'; end if;
+  perform 1 from groups where id = p_group for update;
+  if (select count(*) from group_polls where group_id = p_group and closed_at is null) >= 3 then raise exception 'Close a poll first'; end if;
+  insert into group_polls (group_id, question, options) values (p_group, clean_text(q), o);
+  delete from group_polls where group_id = p_group and closed_at is not null and id not in (select id from group_polls where group_id = p_group order by id desc limit 20);
+  insert into group_messages (group_id, user_id, event, body) values (p_group, null, 'poll', '📊 নতুন পোল: ' || clean_text(q));
+end $$;
+create or replace function public.vote_poll(p_id bigint, p_choice int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare v group_polls; begin
+  select * into v from group_polls where id = p_id;
+  if v.id is null then raise exception 'That poll is gone'; end if;
+  perform need_member(v.group_id);
+  if v.closed_at is not null then raise exception 'This poll is closed'; end if;
+  if p_choice is null or p_choice not between 1 and array_length(v.options, 1) then raise exception 'No such choice'; end if;
+  insert into poll_votes (poll_id, user_id, choice) values (p_id, auth.uid(), p_choice) on conflict (poll_id, user_id) do update set choice = excluded.choice;
+end $$;
+-- Closes a poll, or removes it.
+create or replace function public.end_poll(p_id bigint, p_remove boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare g uuid; begin
+  select group_id into g from group_polls where id = p_id;
+  if g is null then return; end if;
+  if need_member(g) not in ('admin','co') then raise exception 'Admins only'; end if;
+  if p_remove then delete from group_polls where id = p_id;
+  else update group_polls set closed_at = coalesce(closed_at, clock_timestamp()) where id = p_id; end if;
+end $$;
+create or replace function public.poll_list(p_group uuid) returns table (id bigint, question text, options text[], votes int[], mine int, open boolean) language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform need_member(p_group);
+  return query select q.id, q.question, q.options,
+    (select array_agg((select count(*)::int from poll_votes v join members m on m.user_id = v.user_id and m.group_id = q.group_id and m.status = 'active' where v.poll_id = q.id and v.choice = i) order by i)
+       from generate_series(1, array_length(q.options, 1)) i),
+    (select v.choice from poll_votes v where v.poll_id = q.id and v.user_id = auth.uid()),
+    q.closed_at is null
+  from group_polls q where q.group_id = p_group order by (q.closed_at is null) desc, q.id desc limit 6;
+end $$;
+
+revoke execute on function public.open_khatm(uuid), public.free_khatm_parts() from public, anon, authenticated;
+revoke execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.finish_para(uuid, int, boolean), public.khatm_state(uuid),
+  public.create_poll(uuid, text, text[]), public.vote_poll(bigint, int), public.end_poll(bigint, boolean), public.poll_list(uuid) from public, anon;
+grant execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.finish_para(uuid, int, boolean), public.khatm_state(uuid),
+  public.create_poll(uuid, text, text[]), public.vote_poll(bigint, int), public.end_poll(bigint, boolean), public.poll_list(uuid) to authenticated;

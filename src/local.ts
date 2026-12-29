@@ -34,6 +34,24 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'send_message') (s.chat ??= []).push({ id: Date.now(), group: a.p_group, at: new Date().toISOString(), body: String(a.p_body).trim().slice(0, 500).replace(/\S*(fuck|shit|bitch|মাদারচোদ|খানকি|হারামি)\S*/gi, '***') });
   else if (fn === 'delete_message') s.chat = (s.chat ?? []).filter(m => m.id !== a.p_id);
   else if (fn === 'rename_group') Object.assign(group ?? {}, { name: String(a.p_name).trim().slice(0, 40) });
+  else if (fn === 'khatm_state') { const k = ((s as any).khatm ??= {})[a.p_group] ??= { active: false, finished: 0, parts: [] }; out = k; }
+  else if (fn === 'start_khatm') Object.assign(((s as any).khatm ??= {})[a.p_group] ??= { finished: 0 }, { active: true, parts: [] });
+  else if (/^(cancel_khatm|take_para|drop_para|finish_para)$/.test(fn)) {
+    const k = (s as any).khatm?.[a.p_group];
+    if (!k?.active) throw new Error('No khatm is running');
+    const at = k.parts.findIndex((x: any) => x.para === a.p_para);
+    if (fn === 'cancel_khatm') Object.assign(k, { active: false, parts: [] });
+    else if (fn === 'take_para') { if (at >= 0) throw new Error('Someone already took that para'); if (k.parts.filter((x: any) => !x.done).length >= 5) throw new Error('Finish one of your paras first'); k.parts.push({ para: a.p_para, name: s.name, mine: true, done: false }); }
+    else if (fn === 'drop_para') { if (at >= 0 && !k.parts[at].done) k.parts.splice(at, 1); }
+    else { if (at < 0) throw new Error('That para is not yours'); k.parts[at].done = a.p_done; if (k.parts.filter((x: any) => x.done).length === 30) Object.assign(k, { active: false, finished: k.finished + 1, parts: [] }); }
+  } else if (fn === 'create_poll') {
+    const options = (a.p_options as string[]).map(x => x.trim()).filter(Boolean);
+    if (String(a.p_question).trim().length < 3) throw new Error('Write a question');
+    if (options.length < 2) throw new Error('Give 2 to 4 choices');
+    ((s as any).polls ??= []).unshift({ id: Date.now(), group: a.p_group, question: String(a.p_question).trim(), options, votes: options.map(() => 0), mine: null, open: true });
+  } else if (fn === 'poll_list') out = ((s as any).polls ?? []).filter((p: any) => p.group === a.p_group).slice(0, 6);
+  else if (fn === 'vote_poll') { const p = (s as any).polls?.find((x: any) => x.id === a.p_id); if (p?.open) { p.mine = a.p_choice; p.votes = p.options.map((_: string, i: number) => (i + 1 === a.p_choice ? 1 : 0)); } }
+  else if (fn === 'end_poll') { const all = (s as any).polls ?? []; if (a.p_remove) (s as any).polls = all.filter((x: any) => x.id !== a.p_id); else all.filter((x: any) => x.id === a.p_id).forEach((x: any) => (x.open = false)); }
   else if (fn === 'set_group_info') Object.assign(group ?? {}, { type: a.p_type, description: String(a.p_description ?? '').trim().slice(0, 150) });
   else if (fn === 'group_cards') out = s.groups.filter(g => a.p_ids.includes(g.id)).map(g => {
     const points = s.rows.reduce((n, r) => n + (r.category === 'quran' ? r.count * 10 : r.count), 0);

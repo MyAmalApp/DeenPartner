@@ -14,12 +14,13 @@ import GroupRecord from './GroupRecord';
 import { InviteFriends } from './Find';
 import { Badge } from '../inbox';
 import GroupChat, { useUnread } from './GroupChat';
+import { GroupKhatm, GroupPolls } from './GroupPlans';
 import { GroupInfo, KINDS, kindKey, useCards } from './GroupCard';
 
 type Versus = TeamRow;
 type Page = 'ranking' | 'goal' | 'members' | 'chat' | 'more';
-const PAGES: [Page, IconName][] = [['members', 'account-multiple'], ['chat', 'chat-outline'], ['ranking', 'podium'], ['goal', 'target'], ['more', 'cog-outline']];
-const PAGE_KEY = { ranking: 'ranking', goal: 'goalTab', members: 'membersTab', chat: 'chatTab', more: 'moreTab' } as const;
+const PAGES: [Page, IconName][] = [['members', 'account-multiple'], ['chat', 'chat-outline'], ['ranking', 'podium'], ['goal', 'calendar-check-outline'], ['more', 'cog-outline']];
+const PAGE_KEY = { ranking: 'ranking', goal: 'planTab', members: 'membersTab', chat: 'chatTab', more: 'moreTab' } as const;
 const Line = ({ children }: { children: React.ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
 const num = (n: number) => Number(n).toLocaleString('en-US');
 
@@ -46,6 +47,7 @@ export default function GroupRoom() {
   const allowed = g.categories;
   const [page, setPage] = useState<Page>('members');
   const [opened, setOpened] = useState('');
+  const [plan, setPlan] = useState<'goal' | 'khatm' | 'poll'>('goal');
   const unread = useUnread((group as Group).id, page === 'chat');
   const [picked, setCat] = useState<Cat>(allowed[0]);
   const cat = allowed.includes(picked) ? picked : allowed[0];
@@ -208,7 +210,7 @@ export default function GroupRoom() {
           </View>
           {/* The chat needs the room, so the target is left out there. */}
           {page === 'chat' ? null : goal ? (
-            <Tap label={t('goalTab')} onPress={() => setPage('goal')} style={{ gap: 8 }}>
+            <Tap label={t('goalTab')} onPress={() => { setPlan('goal'); setPage('goal'); }} style={{ gap: 8 }}>
               <View>
                 <T size={12} w="bold" color="#E9CD85">{t('goalSentence')}</T>
                 <T size={21} w="black" color="#fff">{num(goal.target)} {unit(goal.category)} · {t(goal.category as Cat)}</T>
@@ -228,7 +230,7 @@ export default function GroupRoom() {
               {!left && <T w="black" color="#E9CD85">{t('goalDone')}</T>}
             </Tap>
           ) : (
-            <Tap onPress={() => setPage('goal')}><T color="#B9D5C8">{goals ? t(admin ? 'setFirstGoal' : 'noGoals') : '…'}</T></Tap>
+            <Tap onPress={() => { setPlan('goal'); setPage('goal'); }}><T color="#B9D5C8">{goals ? t(admin ? 'setFirstGoal' : 'noGoals') : '…'}</T></Tap>
           )}
         </View>
       </View>
@@ -298,7 +300,15 @@ export default function GroupRoom() {
           <GroupRecord id={g.id} />
         </>}
 
-        {page === 'goal' && <>
+        {page === 'goal' && (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {(['goal', 'khatm', 'poll'] as const).map(x => <Chip key={x} grow on={plan === x} label={t(x === 'goal' ? 'goalTab' : x === 'khatm' ? 'khatmTab' : 'pollTab')} onPress={() => setPlan(x)} />)}
+          </View>
+        )}
+        {page === 'goal' && plan === 'khatm' && <GroupKhatm group={g.id} staff={staff} admin={admin} />}
+        {page === 'goal' && plan === 'poll' && <GroupPolls group={g.id} staff={staff} />}
+
+        {page === 'goal' && plan === 'goal' && <>
           {!!goals?.length && (
             <Card>
               <T w="black">{t('groupGoals')}</T>
