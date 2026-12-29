@@ -9,7 +9,6 @@ const icon = (id: string, level: number, en: string, enMean: string, bn: string,
 export const BADGE_ICONS: Choice[] = [
   icon('mosque', 1, 'Mosque', 'Worship, unity and effort together', 'মসজিদ', 'ইবাদত, ঐক্য ও সম্মিলিত প্রচেষ্টা'),
   icon('crescent', 1, 'Crescent', 'A new beginning and hope', 'চাঁদ-তারা', 'নতুন সূচনা ও আশা'),
-  icon('kaaba', 1, 'Kaaba', 'One direction, one aim', 'কাবা', 'এক কিবলা, এক লক্ষ্য'),
   icon('leaf', 1, 'Leaf', 'Freshness and improvement', 'পাতা', 'নতুন জীবন, সতেজতা ও উন্নতি'),
   icon('tree', 1, 'Tree', 'Deep roots and staying firm', 'গাছ', 'শিকড়, স্থায়িত্ব ও শক্ত ভিত্তি'),
   icon('star', 1, 'Star', 'Brightness and success', 'তারা', 'উজ্জ্বলতা ও সাফল্য'),
@@ -60,9 +59,9 @@ export function LevelBadge({ level, size = 44, icon, color }: { level: number; s
     <View accessibilityLabel={`Level ${level}${picture ? ` ${icon}` : ''}`} style={{ width: size, height: size }}>
       <Image source={{ uri: art.mid }} style={[fill, { tintColor: BADGE_COLORS[color ?? -1]?.hex ?? usual(lv) }]} />
       <Image source={{ uri: art.frame }} style={fill} />
-      <View style={{ position: 'absolute', left: art.x * size - size / 2, width: size, top: art.y * size + middle * (picture ? 0.08 : 0.24), alignItems: 'center' }}>
+      <View style={{ position: 'absolute', left: art.x * size - size / 2, width: size, top: art.y * size + middle * (picture ? 0.04 : 0.24), alignItems: 'center' }}>
         <T size={number} w="black" color="#FFF8E6" style={{ lineHeight: number * 1.2 }}>{level}</T>
-        {!!picture && <Image source={{ uri: picture }} style={{ width: middle * 0.42, height: middle * 0.42 }} />}
+        {!!picture && <Image source={{ uri: picture }} style={{ width: middle * 0.36, height: middle * 0.36 }} />}
       </View>
     </View>
   );

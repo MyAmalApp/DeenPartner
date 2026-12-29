@@ -1287,7 +1287,7 @@ alter table public.groups add column if not exists badge_color int;
 alter table public.groups alter column badge_color drop not null;
 alter table public.groups alter column badge_color drop default;
 create or replace function public.badge_icon_level(p text) returns int language sql immutable as $$
-  select case when p in ('mosque','crescent','kaaba','leaf','tree','star','shield') then 1
+  select case when p in ('mosque','crescent','leaf','tree','star','shield') then 1
     when p in ('book','lantern','mountain','river') then 5 when p in ('hills','sunrise','palm','forest') then 10
     when p in ('flame','geometric','flag') then 15 when p in ('crown','trophy','diamond') then 20 end
 $$;
