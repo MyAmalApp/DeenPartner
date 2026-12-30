@@ -10,7 +10,7 @@ const KEY = 'amalora.testGroups';
 export async function localRpc(fn: string, a: Record<string, any>): Promise<unknown> {
   const s: State = JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{"name":"","groups":[],"rows":[]}');
   const one = (category: string, from: string) => s.rows.filter(r => r.category === category && r.day >= from).reduce((n, r) => n + r.count, 0);
-  const sum = (category: string, from: string): number => (category === 'all' ? one('istighfar', from) + one('durood', from) + one('zikr', from) + Math.max(one('quran', from) * 100, one('ayahs', from) * 10) : one(category, from));
+  const sum = (category: string, from: string): number => (category === 'all' ? one('istighfar', from) + one('durood', from) + one('zikr', from) + one('quran', from) * 100 + one('ayahs', from) * 10 : one(category, from));
   const group = s.groups.find(g => g.id === a.p_group);
   let out: unknown = null;
   if (fn === 'set_name') s.name = a.p_name;

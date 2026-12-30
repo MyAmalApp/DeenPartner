@@ -21,7 +21,7 @@ export type Ranked = 'all' | Cat;
 const RANKED: Ranked[] = ['all', ...CATS];
 // An older database has no overall ranking, and would silently show zeros.
 export const needOverall = async (cat: Ranked, message: string) => { if (cat === 'all') await rpc('has_overall').catch(() => { throw new Error(message); }); };
-const total = (x: number[]) => x[0] + x[1] + x[2] + Math.max(x[3] * 100, x[4] * 10);
+const total = (x: number[]) => x[0] + x[1] + x[2] + x[3] * 100 + x[4] * 10;
 type Where = 'world' | 'country' | 'district';
 const WHERE = [['world', 'global'], ['country', 'country'], ['district', 'city']] as const;
 // Remembered while the app is open, so Back from counting returns to the same list.
