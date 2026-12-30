@@ -90,7 +90,7 @@ export function Ranks({ entries }: { entries: Entry[] }) {
             const metal = metalOf(e)!;
             return (
               <LinearGradient key={e.key} colors={c.dark ? metal.dark : metal.card} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
-                style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 18, borderWidth: e.me ? 3 : 1.5, borderColor: e.me ? c.green : metal.face }}>
+                style={{ flex: 1, minWidth: 0, marginTop: i === 1 ? 0 : 24, marginBottom: i === 1 ? 24 : 0, alignItems: 'center', gap: 3, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 18, borderWidth: e.me ? 3 : 1.5, borderColor: e.me ? c.green : metal.face }}>
                 <Framed e={e} width={96} />
                 <View style={{ alignSelf: 'stretch', alignItems: 'center' }}>
                   <Who e={e} size={14} />
