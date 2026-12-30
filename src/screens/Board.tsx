@@ -5,7 +5,7 @@ import { HOLE, RANK_FRAMES } from '../rankArt';
 import { useApp } from '../store';
 import { Icon, T, Tap } from '../ui';
 
-export type Entry = { key: string; name: string; sub?: string; score: number | null; rank: number; me?: boolean; team?: boolean; action?: ReactNode };
+export type Entry = { key: string; name: string; sub?: string; score: number | null; rank: number; me?: boolean; team?: boolean; action?: ReactNode; photo?: string };
 const AVATAR = ['#1F7A5C', '#8A6D2F', '#2F6F8A', '#7A4B8A', '#8A4B4B'];
 // 1,000,000 -> 1.0M, 857100 -> 857.1K. Always rounds down, so a score never looks higher than it is.
 export const short = (n: number) => (n >= 1e6 ? `${(Math.floor(n / 1e5) / 10).toFixed(1)}M` : n >= 1e4 ? `${(Math.floor(n / 100) / 10).toFixed(1)}K` : Number(n).toLocaleString('en-US'));
@@ -28,8 +28,8 @@ function Framed({ e, width }: { e: Entry; width: number }) {
   const hole = HOLE.size * width;
   return (
     <View accessible accessibilityLabel={ORDINAL[data.lang][e.rank - 1]} style={{ width, height: width }}>
-      <View style={{ position: 'absolute', left: HOLE.left * width - 1, top: HOLE.top * width - 1, width: hole + 2, height: hole + 2, borderRadius: hole, alignItems: 'center', justifyContent: 'center', paddingBottom: hole * 0.14, backgroundColor: tint(e.name) }}>
-        <T size={hole * 0.44} w="black" color="#fff">{initial(e.name)}</T>
+      <View style={{ position: 'absolute', left: HOLE.left * width - 1, top: HOLE.top * width - 1, width: hole + 2, height: hole + 2, borderRadius: hole, alignItems: 'center', justifyContent: 'center', paddingBottom: e.photo ? 0 : hole * 0.14, backgroundColor: tint(e.name) }}>
+        {e.photo ? <Image source={{ uri: e.photo }} style={{ width: hole + 2, height: hole + 2, borderRadius: hole }} /> : <T size={hole * 0.44} w="black" color="#fff">{initial(e.name)}</T>}
       </View>
       <Image source={{ uri: RANK_FRAMES[e.rank - 1] }} style={{ width, height: width }} />
     </View>
@@ -42,7 +42,7 @@ export function Avatar({ e, size }: { e: Entry; size: number }) {
   return (
     <View style={{ width: size + 14, alignItems: 'center' }}>
       <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: tint(e.name) }}>
-        <T size={size * 0.36} w="black" color="#fff">{initial(e.name)}</T>
+        {e.photo ? <Image source={{ uri: e.photo }} style={{ width: size, height: size, borderRadius: size / 2 }} /> : <T size={size * 0.36} w="black" color="#fff">{initial(e.name)}</T>}
       </View>
       <View style={{ marginTop: -10, minWidth: 24, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', backgroundColor: c.soft, borderWidth: 1, borderColor: c.card }}>
         <T size={12} w="black" color={c.green}>{e.rank}</T>

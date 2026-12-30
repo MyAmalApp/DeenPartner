@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 type Goal = { title: string; category: string; target: number; starts: string };
 type LocalGroup = { id: string; name: string; type: string; description?: string; approval: boolean; versus: boolean; categories?: string[]; goals: Goal[] };
 type Activity = { day: string; category: string; count: number };
-type State = { chat?: { id: number; group: string; body: string; at: string }[]; name: string; groups: LocalGroup[]; rows: Activity[]; place?: { country: string; district: string; joined: string }; hideRecord?: boolean; tour?: { entered: string[]; kahf: boolean; base: number } };
+type State = { chat?: { id: number; group: string; body: string; at: string }[]; name: string; groups: LocalGroup[]; rows: Activity[]; place?: { country: string; district: string; joined: string }; hideRecord?: boolean; photo?: string | null; alias?: string | null; aliasMonth?: string; tour?: { entered: string[]; kahf: boolean; base: number } };
 const KEY = 'amalora.testGroups';
 
 export async function localRpc(fn: string, a: Record<string, any>): Promise<unknown> {
@@ -88,12 +88,23 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'set_group_categories') Object.assign(group ?? {}, { categories: a.p_categories });
   else if (fn === 'leave_group') s.groups = s.groups.filter(g => g.id !== a.p_group);
   else if (fn === 'set_public') { const n = new Date(); s.place = { country: a.p_country, district: a.p_district, joined: s.place?.joined ?? `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}` }; }
+  else if (fn === 'set_alias') {
+    const name = String(a.p_alias ?? '').trim() || null, month = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 7);
+    if (name !== (s.alias ?? null)) {
+      if (s.aliasMonth === month) throw new Error('ALIAS_MONTH');
+      if (name && name.length < 2) throw new Error('ALIAS_BAD');
+      s.alias = name; s.aliasMonth = month;
+    }
+  }
+  else if (fn === 'set_photo') s.photo = a.p_photo;
+  else if (fn === 'my_profile') out = { alias: s.alias ?? null, photo: s.photo ?? null, can_change: s.aliasMonth !== new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 7) };
+  else if (fn === 'photos') out = s.photo && a.p_ids.includes('me') ? [{ user_id: 'me', photo: s.photo }] : [];
   else if (fn === 'leave_public') delete s.place;
   else if (fn === 'my_public') out = s.place ? [s.place] : [];
   else if (fn === 'public_board') {
     const since = s.place && s.place.joined > a.p_from ? s.place.joined : a.p_from;
-    const total = s.rows.filter(r => r.category === a.p_category && r.day >= since).reduce((n, r) => n + r.count, 0);
-    out = s.place ? [{ user_id: 'me', name: s.name, district: s.place.district, total, is_me: true, place: 1 }] : [];
+    const total = sum(a.p_category, since);
+    out = s.place ? [{ user_id: 'me', name: s.alias || s.name, district: s.place.district, total, is_me: true, place: 1 }] : [];
   }
   await AsyncStorage.setItem(KEY, JSON.stringify(s));
   return out;

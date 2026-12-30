@@ -11,7 +11,7 @@ import type { Colors } from './theme';
 
 export type Task = { id: string; title: string; time?: string };
 export type Day = { counts: Record<string, number>; log: { id: string; n: number }[]; prayers: string[]; tasks: Task[]; done: string[]; note: string; pages: number; ayahs: number; nafl: number; fast: boolean; deeds: string[] };
-export type Data = { lang: Lang; dark: boolean; targets: Record<string, number>; quran: { surah: number; ayah: number }; routines: Task[]; name: string; place?: { country: string; district: string }; hidden?: string[]; friends: Friend[]; hifz: { surah: Record<string, number>; juz: Record<string, number> }; days: Record<string, Day>; friday?: Record<string, Week> };
+export type Data = { lang: Lang; dark: boolean; targets: Record<string, number>; quran: { surah: number; ayah: number }; routines: Task[]; name: string; photo?: string; place?: { country: string; district: string }; hidden?: string[]; friends: Friend[]; hifz: { surah: Record<string, number>; juz: Record<string, number> }; days: Record<string, Day>; friday?: Record<string, Week> };
 export type Tab = 'home' | 'worship' | 'planner' | 'community' | 'profile' | 'deeds' | 'board' | 'friday';
 export type Worship = 'istighfar' | 'durood' | 'zikr' | 'quran' | 'salah';
 

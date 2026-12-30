@@ -64,6 +64,6 @@ export async function dropDeadSession() {
 
 export const signOut = async () => { if (db) await db.auth.signOut({ scope: 'local' }); };
 
-export type Account = { name: string; hidden: string[]; country: string | null; district: string | null; activity: { day: string; category: string; count: number }[] };
+export type Account = { name: string; photo?: string | null; hidden: string[]; country: string | null; district: string | null; activity: { day: string; category: string; count: number }[] };
 // null: a new account with nothing saved, or a database without the update SQL.
 export const account = () => rpc<Account | null>('my_account').catch(() => null);

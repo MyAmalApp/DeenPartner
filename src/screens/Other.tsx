@@ -1,8 +1,9 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { badges } from '../friday';
-import { Share, TextInput, View } from 'react-native';
-import { deleteAccount } from '../api';
+import { Image, Share, TextInput, View } from 'react-native';
+import { deleteAccount, hasSession, rpc, signIn } from '../api';
+import { pickPhoto } from '../photos';
 import { CATS } from '../compete';
 import { flag, PlaceFields } from './Welcome';
 import AccountCard from './AccountCard';
@@ -47,7 +48,7 @@ function Row({ icon, label, value, open, onPress, warn, last, children }: { icon
 }
 
 export function Profile() {
-  const { c, t, data, update, refreshMe, me } = useApp();
+  const { c, t, data, update, refreshMe, me, onBack } = useApp();
   const field = useField();
   const [moving, setMoving] = useState(data.place ?? { country: 'BD', district: '' });
   const [opened, setOpened] = useState('');
@@ -65,11 +66,96 @@ export function Profile() {
     update(d => ({ ...d, name }));
     setNaming(null);
   };
+  const [settings, setSettings] = useState(false);
+  // Back leaves Settings first.
+  useEffect(() => {
+    if (!settings) return;
+    onBack.current = () => { setSettings(false); return true; };
+    return () => { onBack.current = null; };
+  }, [settings, onBack]);
+  const [online, setOnline] = useState<{ alias: string | null; photo: string | null; can_change: boolean } | null>(null);
+  const [alias, setAlias] = useState('');
+  const [sure, setSure] = useState(false);
+  const [problem, setProblem] = useState('');
+  const explain = (e: Error) => setProblem(t(/ALIAS_BAD/.test(e.message) ? 'rankNameBad' : /ALIAS_MONTH/.test(e.message) ? 'rankNameLocked' : /set_alias|set_photo|my_profile|schema cache/.test(e.message) ? 'newNeedSql' : 'noNet'));
+  const loadProfile = async () => {
+    if (!(await hasSession())) return;
+    const p = await rpc<{ alias: string | null; photo: string | null; can_change: boolean } | null>('my_profile');
+    if (!p) return;
+    setOnline(p); setAlias(p.alias ?? '');
+    // A picture chosen before the account existed, or on a new phone.
+    if (data.photo && !p.photo) await rpc('set_photo', { p_photo: data.photo });
+    else if (p.photo && !data.photo) update(d => ({ ...d, photo: p.photo! }));
+  };
+  useEffect(() => { loadProfile().catch(() => {}); }, []);
+  const setPhoto = async (photo: string | undefined) => {
+    setProblem('');
+    update(d => ({ ...d, photo }));
+    if (!data.name.trim()) return;
+    try { await signIn(data.name.trim()); await rpc('set_photo', { p_photo: photo ?? null }); } catch (e) { explain(e as Error); }
+  };
+  const choosePhoto = async () => {
+    try { const photo = await pickPhoto(); if (photo) await setPhoto(photo); } catch { setProblem(t('photoFailed')); }
+  };
+  const saveAlias = async () => {
+    if (!data.name.trim()) return setProblem(t('needName'));
+    if (!sure) return setSure(true);
+    setSure(false); setProblem('');
+    try { await signIn(data.name.trim()); await rpc('set_alias', { p_alias: alias }); await loadProfile(); } catch (e) { explain(e as Error); }
+  };
+  const problemLine = !!problem && <T w="bold" color={c.goldText}>{problem}</T>;
+  if (settings) return (
+    <View style={{ gap: 14 }}>
+      <T size={26} w="black">{t('settingsWord')}</T>
+      {problemLine}
+      <Card style={{ paddingVertical: 4, gap: 0 }}>
+        <Row icon="incognito" label={t('rankName')} value={online?.alias ?? t('rankNameSame')} {...show('alias')}>
+          <T size={12} color={c.muted}>{t('rankNameHow')}</T>
+          {online && !online.can_change ? <T size={12} w="bold" color={c.goldText}>{t('rankNameLocked')}</T> : (
+            <>
+              <TextInput {...field} accessibilityLabel={t('rankName')} value={alias} onChangeText={v => { setAlias(v); setSure(false); setProblem(''); }} placeholder={t('rankName')} maxLength={24} />
+              {sure && <T size={12} color={c.goldText}>{t('rankNameSure')}</T>}
+              <Chip label={t(sure ? 'rankNameYes' : 'saveName')} on onPress={saveAlias} />
+            </>
+          )}
+        </Row>
+        <Row icon="eye-off-outline" label={t('privacyTitle')} value={hidden.length ? `${hidden.length} ${t('hiddenCount')}` : t('nothingHidden')} {...show('hide')}>
+          <T size={12} color={c.muted}>{t('privacyNote')}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {CATS.map(x => <Chip key={x} on={hidden.includes(x)} label={`${hidden.includes(x) ? '🔒 ' : ''}${t(x)}`} onPress={() => update(d => ({ ...d, hidden: hidden.includes(x) ? hidden.filter(y => y !== x) : [...hidden, x] }))} />)}
+          </View>
+        </Row>
+        <Row icon="map-marker-outline" label={t('placeTitle')} value={data.place?.district} {...show('place')}>
+          <PlaceFields country={moving.country} district={moving.district} onChange={(country, district) => {
+            setMoving({ country, district });
+            if (district.trim().length >= 2) update(d => ({ ...d, place: { country, district: district.trim() } }));
+          }} />
+        </Row>
+        {!!data.photo && <Row icon="image-remove" label={t('removePhoto')} onPress={() => setPhoto(undefined)} />}
+        <Row icon="translate" label={t('appLang')} value={data.lang === 'en' ? 'English' : 'বাংলা'} onPress={() => update(d => ({ ...d, lang: d.lang === 'en' ? 'bn' : 'en' }))} />
+        <Row icon={data.dark ? 'weather-night' : 'white-balance-sunny'} label={t('darkMode')} value={data.dark ? '✓' : ''} onPress={() => update(d => ({ ...d, dark: !d.dark }))} />
+        <Row icon="export-variant" label={t('export')} onPress={() => { Share.share({ message: JSON.stringify(data) }).catch(() => {}); }} />
+        <Row icon="delete-outline" warn last label={t(armed ? 'confirm' : 'erase')} onPress={() => {
+          if (!armed) return setArmed(true);
+          setArmed(false);
+          // Erase the phone only after the online account is gone, so a failed request can be retried.
+          deleteAccount().then(() => { update(d => ({ ...initial(), lang: d.lang, dark: d.dark })); refreshMe(); }, () => setFailed(true));
+        }} />
+      </Card>
+      {me.google && <AccountCard />}
+      {failed && <T color={c.goldText}>{t('noNet')}</T>}
+    </View>
+  );
   return (
     <View style={{ gap: 14 }}>
       <LinearGradient colors={c.hero} style={{ borderRadius: 26, padding: 18, gap: 16 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#E9CD85', alignItems: 'center', justifyContent: 'center' }}><T size={28} w="black" color="#0A2E23">{data.name.trim().charAt(0).toUpperCase() || '🙂'}</T></View>
+          <Tap label={t(data.photo ? 'changePhoto' : 'addPhoto')} onPress={choosePhoto} style={{ width: 68, height: 68 }}>
+            <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#E9CD85', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+              {data.photo ? <Image source={{ uri: data.photo }} style={{ width: 64, height: 64 }} /> : <T size={28} w="black" color="#0A2E23">{data.name.trim().charAt(0).toUpperCase() || '🙂'}</T>}
+            </View>
+            <View style={{ position: 'absolute', right: 0, bottom: 0, width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}><Icon name="camera-outline" size={15} color="#135C45" /></View>
+          </Tap>
           <View style={{ flex: 1, gap: 2 }}>
             <T size={21} w="black" color="#fff" numberOfLines={1}>{data.name || t('profile')}</T>
             {!!data.place && <T size={13} color="#D5E8DF">{flag(data.place.country)} {data.place.district}</T>}
@@ -92,6 +178,8 @@ export function Profile() {
           ))}
         </View>
       </LinearGradient>
+      {problemLine}
+      {!me.google && <AccountCard />}
       <Card>
         <T w="black">{t('week')}</T>
         <View style={{ flexDirection: 'row', height: 140, gap: 8, alignItems: 'flex-end' }}>
@@ -104,31 +192,9 @@ export function Profile() {
           ))}
         </View>
       </Card>
-      <AccountCard />
       <Card style={{ paddingVertical: 4, gap: 0 }}>
-        <Row icon="eye-off-outline" label={t('privacyTitle')} value={hidden.length ? `${hidden.length} ${t('hiddenCount')}` : t('nothingHidden')} {...show('hide')}>
-          <T size={12} color={c.muted}>{t('privacyNote')}</T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {CATS.map(x => <Chip key={x} on={hidden.includes(x)} label={`${hidden.includes(x) ? '🔒 ' : ''}${t(x)}`} onPress={() => update(d => ({ ...d, hidden: hidden.includes(x) ? hidden.filter(y => y !== x) : [...hidden, x] }))} />)}
-          </View>
-        </Row>
-        <Row icon="map-marker-outline" label={t('placeTitle')} value={data.place?.district} {...show('place')}>
-          <PlaceFields country={moving.country} district={moving.district} onChange={(country, district) => {
-            setMoving({ country, district });
-            if (district.trim().length >= 2) update(d => ({ ...d, place: { country, district: district.trim() } }));
-          }} />
-        </Row>
-        <Row icon="translate" label={t('appLang')} value={data.lang === 'en' ? 'English' : 'বাংলা'} onPress={() => update(d => ({ ...d, lang: d.lang === 'en' ? 'bn' : 'en' }))} />
-        <Row icon={data.dark ? 'weather-night' : 'white-balance-sunny'} label={t('darkMode')} value={data.dark ? '✓' : ''} onPress={() => update(d => ({ ...d, dark: !d.dark }))} />
-        <Row icon="export-variant" label={t('export')} onPress={() => { Share.share({ message: JSON.stringify(data) }).catch(() => {}); }} />
-        <Row icon="delete-outline" warn last label={t(armed ? 'confirm' : 'erase')} onPress={() => {
-          if (!armed) return setArmed(true);
-          setArmed(false);
-          // Erase the phone only after the online account is gone, so a failed request can be retried.
-          deleteAccount().then(() => { update(d => ({ ...initial(), lang: d.lang, dark: d.dark })); refreshMe(); }, () => setFailed(true));
-        }} />
+        <Row icon="cog-outline" label={t('settingsWord')} last onPress={() => setSettings(true)} />
       </Card>
-      {failed && <T color={c.goldText}>{t('noNet')}</T>}
     </View>
   );
 }

@@ -9,6 +9,7 @@ import { BADGE_COLORS, BADGE_ICONS, BadgePicker, LevelBadge, Tip, useMeaning, us
 import { useField } from './Worship';
 import { from, useAction } from './Groups';
 import { Avatar } from './Board';
+import { usePhotos } from '../photos';
 import { AddFriend } from './Friends';
 import GroupRecord from './GroupRecord';
 import { InviteFriends } from './Find';
@@ -53,6 +54,7 @@ export default function GroupRoom() {
   const cat = allowed.includes(picked) ? picked : allowed[0];
   const [period, setPeriod] = useState(2);
   const [rows, setRows] = useState<Row[]>([]);
+  const photos = usePhotos(rows.map(r => r.user_id));
   const [goals, setGoals] = useState<Milestone[] | null>(null);
   const [pending, setPending] = useState<{ user_id: string; name: string }[]>([]);
   const [versus, setVersus] = useState<Versus[]>([]);
@@ -268,7 +270,7 @@ export default function GroupRoom() {
               const n = Number(r.total), place = rankOf(r), secret = r.total === null;
               return (
                 <View key={r.user_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: r.is_me ? c.soft : 'transparent' }}>
-                  <Avatar e={{ key: r.user_id, name: r.name, score: secret ? null : n, rank: place }} size={44} />
+                  <Avatar e={{ key: r.user_id, photo: photos[r.user_id], name: r.name, score: secret ? null : n, rank: place }} size={44} />
                   <View style={{ flex: 1, gap: 5 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                       <T w="bold" numberOfLines={1} style={{ flex: 1 }}>{r.name}{r.is_me ? ` (${t('you')})` : ''}</T>

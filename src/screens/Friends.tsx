@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Share, TextInput, View } from 'react-native';
+import { Image, Share, TextInput, View } from 'react-native';
 import { db, rpc, signIn } from '../api';
 import { useApp } from '../store';
 import { Card, Chip, Icon, T, Tap } from '../ui';
 import { useField } from './Worship';
 import { useAction } from './Groups';
+import { usePhotos } from '../photos';
 
 export type Friend = { user_id: string; name: string; state: 'friend' | 'sent' | 'received' };
 
@@ -40,10 +41,11 @@ export function FriendsCard({ friends }: { friends: ReturnType<typeof useFriends
   const [removing, setRemoving] = useState('');
   const [sent, setSent] = useState('');
   const act = (fn: string, args: Record<string, unknown>) => run(async () => { await rpc(fn, args); setRemoving(''); await friends.reload(); await inbox.reload(); });
+  const photos = usePhotos(friends.list.map(f => f.user_id));
   const of = (state: Friend['state']) => friends.list.filter(f => f.state === state);
   const Person = ({ f, children }: { f: Friend; children: React.ReactNode }) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46 }}>
-      <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><T w="black" color={c.green}>{f.name.slice(0, 1).toUpperCase()}</T></View>
+      <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}>{photos[f.user_id] ? <Image source={{ uri: photos[f.user_id] }} style={{ width: 36, height: 36, borderRadius: 18 }} /> : <T w="black" color={c.green}>{f.name.slice(0, 1).toUpperCase()}</T>}</View>
       <T w="bold" style={{ flex: 1 }} numberOfLines={1}>{f.name}</T>
       {children}
     </View>

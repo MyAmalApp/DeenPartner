@@ -11,6 +11,7 @@ import { db, Group, groupRanking, hasSession, Row, rpc, sync } from '../api';
 import { Entry, Pane, Ranks } from './Board';
 import GroupRecord from './GroupRecord';
 import PersonRecord from './PersonRecord';
+import { usePhotos } from '../photos';
 import { KINDS, kindKey } from './GroupCard';
 
 const TYPES = ['individual', 'group'] as const;
@@ -47,6 +48,8 @@ function TeamPane({ kind, setKind, where, setWhere, cat, period, filters, onCoun
     return () => { onBack.current = null; };
   }, [viewing, onBack]);
   const area = WHERE.find(w => w[0] === where)?.[0];
+  const photos = usePhotos(area ? [] : entries.map(e => e.key));
+  const shown = entries.map(e => ({ ...e, photo: photos[e.key] }));
   const load = useCallback(() => run(async () => {
     if (!(await hasSession())) return setLoaded(true);
     await sync(data);
@@ -73,7 +76,7 @@ function TeamPane({ kind, setKind, where, setWhere, cat, period, filters, onCoun
     </Pane>
   );
   return (
-    <Pane pinned={entries.find(e => e.me)} onCount={onCount}>
+    <Pane pinned={shown.find(e => e.me)} onCount={onCount}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
         <Select label={t('area')} value={where} options={options} onChange={w => { setEntries([]); setLoaded(false); setWhere(w); }} />
         {!!area && <Select label={t('groupKind')} value={kind} options={[{ id: '', name: t('allTypes') }, ...KINDS.map(x => ({ id: x as string, name: t(kindKey(x)) }))]} onChange={k => { setEntries([]); setLoaded(false); setKind(k); }} />}
@@ -82,7 +85,7 @@ function TeamPane({ kind, setKind, where, setWhere, cat, period, filters, onCoun
       {!db && <T size={12} color={c.goldText}>{t('testMode')}</T>}
       {!!error && <T w="bold" color={c.goldText}>{error}</T>}
       {!error && loaded && entries.length === 0 && <T color={c.muted}>{t('noVersus')}</T>}
-      <Ranks entries={entries} />
+      <Ranks entries={shown} />
       {area && <T size={12} color={c.muted}>{t('groupHow')} {t('monthlyNote')}</T>}
     </Pane>
   );
@@ -100,7 +103,8 @@ function FriendPane({ cat, period, top, onCount, onAdd, onView }: { cat: Ranked;
     setRows(await rpc<FriendRow[]>('friend_board', { p_category: cat, p_from: from(period) }));
   }), [run, data, cat, period]);
   useEffect(() => { load(); }, [load]);
-  const entries = rows.map(r => ({ key: r.user_id, name: r.name, score: score(r.total), rank: Number(r.place), me: r.is_me,
+  const photos = usePhotos(rows.map(r => r.user_id));
+  const entries = rows.map(r => ({ key: r.user_id, photo: photos[r.user_id], name: r.name, score: score(r.total), rank: Number(r.place), me: r.is_me,
     action: <Tap label={`View ${r.name}`} onPress={() => onView(r.user_id)} style={{ padding: 4 }}><Icon name="eye-outline" size={20} color={c.muted} /></Tap> }));
   return (
     <Pane pinned={entries.find(e => e.me)} onCount={onCount}>
@@ -143,7 +147,7 @@ export default function Leaderboard() {
   const rank = (score: number) => rows.filter(r => r.score > score).length + 1;
   const count = () => go('worship', cat === 'ayahs' ? 'quran' : ((cat === 'all' ? 'zikr' : cat) as 'zikr'));
   const entries = rows.map(r => ({
-    key: r.me ? 'me' : r.name, name: r.name, sub: r.date ? `${t('updated')} ${r.date}` : undefined, score: r.score, rank: rank(r.score), me: r.me && !!data.name.trim(),
+    key: r.me ? 'me' : r.name, photo: r.me ? data.photo : undefined, name: r.name, sub: r.date ? `${t('updated')} ${r.date}` : undefined, score: r.score, rank: rank(r.score), me: r.me && !!data.name.trim(),
     action: r.me ? undefined : (
       <Tap label={`Remove ${r.name}`} onPress={() => { if (removing !== r.name) return setRemoving(r.name); update(d => ({ ...d, friends: d.friends.filter(x => x.name !== r.name) })); setRemoving(''); }} style={{ padding: 4 }}>
         {removing === r.name ? <T size={11} w="black" color={c.goldText}>{t('remove')}?</T> : <Icon name="close" size={16} color={c.muted} />}

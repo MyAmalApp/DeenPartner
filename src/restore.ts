@@ -22,5 +22,5 @@ export function restore(d: Data, a: Account): Data {
     days[row.day] = day;
   }
   const place = a.country && a.district ? { country: a.country, district: a.district } : d.place;
-  return { ...d, days, name: a.name, place, hidden: a.hidden ?? [] };
+  return { ...d, days, name: a.name, photo: a.photo ?? d.photo, place, hidden: a.hidden ?? [] };
 }

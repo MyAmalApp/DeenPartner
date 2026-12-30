@@ -1565,3 +1565,130 @@ language sql security definer set search_path = public, pg_temp as $$
     r.type, points_level(group_points(r.id))
   from top r order by r.place, r.name
 $$;
+
+-- A second name for the public ranking (changed once a month) and a profile photo for friends and group members.
+alter table public.profiles add column if not exists alias text;
+alter table public.profiles add column if not exists alias_month date;
+alter table public.profiles add column if not exists photo text;
+
+create or replace function public.knows(p_user uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select p_user = auth.uid()
+    or exists (select 1 from friendships f where f.accepted and ((f.requester = auth.uid() and f.addressee = p_user) or (f.requester = p_user and f.addressee = auth.uid())))
+    or exists (select 1 from members a join members b on b.group_id = a.group_id
+      where a.user_id = auth.uid() and a.status = 'active' and b.user_id = p_user and b.status = 'active')
+$$;
+
+create or replace function public.set_alias(p_alias text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare n text := nullif(trim(regexp_replace(coalesce(p_alias, ''), '\s+', ' ', 'g')), '');
+  this_month date := date_trunc('month', now() at time zone 'Asia/Dhaka')::date;
+  old record;
+begin
+  select alias, alias_month into old from profiles where id = auth.uid() for update;
+  if not found then raise exception 'Enter your name first'; end if;
+  if n is not distinct from old.alias then return; end if;
+  if old.alias_month = this_month then raise exception 'ALIAS_MONTH'; end if;
+  if n is not null and (char_length(n) not between 2 and 24 or clean_text(n) <> n or position('deenpartner' in lower(n)) > 0) then raise exception 'ALIAS_BAD'; end if;
+  update profiles set alias = n, alias_month = this_month where id = auth.uid();
+end $$;
+
+create or replace function public.set_photo(p_photo text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_photo is not null and (p_photo not like 'data:image/jpeg;base64,%' or char_length(p_photo) > 40000) then raise exception 'That picture is too large'; end if;
+  update profiles set photo = p_photo where id = auth.uid();
+end $$;
+
+create or replace function public.my_profile() returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select jsonb_build_object('alias', alias, 'photo', photo,
+    'can_change', coalesce(alias_month < date_trunc('month', now() at time zone 'Asia/Dhaka')::date, true))
+  from profiles where id = auth.uid()
+$$;
+
+create or replace function public.photos(p_ids uuid[]) returns table (user_id uuid, photo text) language sql stable security definer set search_path = public, pg_temp as $$
+  select p.id, p.photo from profiles p where p.id = any(p_ids[1:100]) and p.photo is not null and knows(p.id)
+$$;
+
+create or replace function public.public_board(p_scope text, p_category text, p_from date)
+returns table (user_id uuid, name text, district text, total bigint, is_me boolean, place bigint, country text, hidden boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  scores as (
+    select p.user_id, coalesce(f.alias, f.name) as name, p.district, p.country, (case when p_category = 'all' then cardinality(f.hidden) > 0 else p_category = any(f.hidden) end) as hid,
+      (case when p_category = 'all' then coalesce(sum(a.count) filter (where a.category not in ('quran','ayahs')), 0)
+        + coalesce(sum(a.count) filter (where a.category = 'quran'), 0) * 100 + coalesce(sum(a.count) filter (where a.category = 'ayahs'), 0) * 10
+      else coalesce(sum(a.count), 0) end)::bigint as total
+    from public_players p join profiles f on f.id = p.user_id
+    left join activity a on a.user_id = p.user_id and (a.category = p_category or (p_category = 'all' and a.category in ('istighfar','durood','zikr','quran','ayahs'))) and a.day >= greatest(p_from, current_date - 31, p.joined)
+    where (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))
+      and (p.user_id = auth.uid() or (select count(*) from reports r where r.target = p.user_id) < 5)
+    group by p.user_id, f.alias, f.name, p.district, p.country, f.hidden),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s)
+  select r.user_id, r.name, r.district, case when r.hid and r.user_id <> auth.uid() then null else r.total end,
+    r.user_id = auth.uid(), r.place, r.country, r.hid from ranked r
+  where r.place <= 50 or r.user_id = auth.uid() order by r.place, r.name limit 60
+$$;
+
+create or replace function public.person_record(p_user uuid, p_month date)
+returns table (name text, category text, this_month bigint, best bigint, best_month date, total bigint, shown boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with who as (select f.id, case when knows(f.id) then f.name else coalesce(f.alias, f.name) end as name, f.hidden, f.show_record, coalesce(p.joined, current_date) as joined from profiles f
+    left join public_players p on p.user_id = f.id
+    where f.id = p_user and exists (select 1 from profiles where profiles.id = auth.uid())),
+  capped as (
+    select a.category, a.day, a.count as n
+    from activity a where a.user_id = p_user),
+  monthly as (
+    select c.category, date_trunc('month', c.day)::date as month, sum(c.n)::bigint as total
+    from capped c, who w where c.day >= w.joined or w.id = auth.uid() group by 1, 2),
+  cats as (select c.category, c.ord from unnest(array['istighfar','durood','zikr','quran','ayahs']) with ordinality as c(category, ord))
+  select w.name, c.category,
+    case when w.id <> auth.uid() and c.category = any(w.hidden) then null else coalesce((select m.total from monthly m where m.category = c.category and m.month = case when w.id = auth.uid() then date_trunc('month', p_month)::date else date_trunc('month', now() at time zone 'Asia/Dhaka')::date end), 0) end,
+    case when w.id <> auth.uid() and (c.category = any(w.hidden) or not w.show_record) then null else coalesce((select max(m.total) from monthly m where m.category = c.category), 0) end,
+    case when w.id <> auth.uid() and (c.category = any(w.hidden) or not w.show_record) then null else (select m.month from monthly m where m.category = c.category and m.total > 0 order by m.total desc, m.month desc limit 1) end,
+    case when w.id = auth.uid() then coalesce((select sum(x.n) from capped x where x.category = c.category), 0)::bigint end,
+    w.show_record
+  from who w, cats c order by c.ord
+$$;
+
+create or replace function public.my_friends() returns table (user_id uuid, name text, state text) language sql security definer set search_path = public, pg_temp as $$
+  select p.id, case when not f.accepted and f.requester = auth.uid() then coalesce(p.alias, p.name) else p.name end, case when f.accepted then 'friend' when f.requester = auth.uid() then 'sent' else 'received' end
+  from friendships f join profiles p on p.id = case when f.requester = auth.uid() then f.addressee else f.requester end
+  where auth.uid() in (f.requester, f.addressee) order by f.created_at
+$$;
+
+create or replace function public.request_friend(p_user uuid) returns text language plpgsql security definer set search_path = public, pg_temp as $$
+declare n text; begin
+  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'Enter your name first'; end if;
+  if p_user = auth.uid() then raise exception 'That is your own code'; end if;
+  select coalesce(alias, name) into n from profiles where id = p_user;
+  if n is null then raise exception 'No one found'; end if;
+  update friendships set accepted = true where requester = p_user and addressee = auth.uid();
+  if found then return n; end if;
+  if (select count(*) from friendships where requester = auth.uid() and not accepted) >= 100 then raise exception 'Too many requests are waiting'; end if;
+  insert into friendships (requester, addressee) values (auth.uid(), p_user) on conflict do nothing;
+  return n;
+end $$;
+
+create or replace function public.my_account() returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare due boolean; begin
+  if auth.uid() is null then return null; end if;
+  update profiles set last_seen = now() where id = auth.uid();
+  insert into housekeeping (cleaned) values (current_date)
+    on conflict (id) do update set cleaned = excluded.cleaned where housekeeping.cleaned < excluded.cleaned
+    returning true into due;
+  if due then
+    -- A failed clean-up must never stop someone from signing in.
+    begin perform delete_idle_guests(); exception when others then raise warning 'guest clean-up: %', sqlerrm; end;
+  end if;
+  return (select jsonb_build_object('name', p.name, 'hidden', p.hidden, 'alias', p.alias, 'photo', p.photo,
+      'country', (select country from public_players where user_id = p.id),
+      'district', (select district from public_players where user_id = p.id),
+      'activity', coalesce((select jsonb_agg(jsonb_build_object('day', a.day, 'category', a.category, 'count', a.count))
+        from activity a where a.user_id = p.id and a.count > 0 and a.day > current_date - 400), '[]'::jsonb))
+    from profiles p where p.id = auth.uid());
+end $$;
+
+revoke execute on function public.knows(uuid) from public, anon, authenticated;
+revoke execute on function public.set_alias(text), public.set_photo(text), public.my_profile(), public.photos(uuid[]) from public, anon;
+grant execute on function public.set_alias(text), public.set_photo(text), public.my_profile(), public.photos(uuid[]) to authenticated;
