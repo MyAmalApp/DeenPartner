@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -24,7 +24,7 @@ export default function Home() {
   const round = { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: '#ffffff33', alignItems: 'center', justifyContent: 'center' } as const;
   const quick: [Worship, IconName][] = [['istighfar', 'water-outline'], ['durood', 'heart-outline'], ['zikr', 'star-four-points-outline'], ['quran', 'book-open-page-variant-outline']];
   const tiles: [string, string, IconName, Tab, Worship?, boolean?][] = [
-    [t('quran'), t('quranSub'), 'book-open-variant', 'worship', 'quran'], [t('salah'), t('salahSub'), 'mosque', 'worship', 'salah'],
+    [t('quran'), t('quranSub'), 'book-open-variant', 'mushaf'], [t('salah'), t('salahSub'), 'mosque', 'worship', 'salah'],
     [t('planner'), t('plannerSub'), 'calendar-check-outline', 'planner'], [t('deeds'), t('deedsSub'), 'hand-heart-outline', 'deeds'],
     [t('learning'), t('learningSub'), 'school-outline', 'community', undefined, true], [t('compete'), t('groupsSub'), 'sword-cross', 'community'],
   ];
@@ -37,6 +37,9 @@ export default function Home() {
             <T size={20} w="black" color="#fff" style={{ letterSpacing: 3 }}>DEENPARTNER</T>
             <T size={10} w="bold" color="#B9D5C8" style={{ letterSpacing: 2 }}>{t('live')}</T>
           </View>
+          <Tap label={t('profile')} style={round} onPress={() => go('profile')}>
+            {data.photo ? <Image source={{ uri: data.photo }} style={{ width: 42, height: 42, borderRadius: 21 }} /> : <Icon name="account-outline" color="#fff" />}
+          </Tap>
           <Tap label="Language" style={round} onPress={() => update(d => ({ ...d, lang: d.lang === 'en' ? 'bn' : 'en' }))}><T w="bold" color="#fff">{data.lang === 'en' ? 'বাং' : 'EN'}</T></Tap>
           <Tap label={t('darkMode')} style={round} onPress={() => update(d => ({ ...d, dark: !d.dark }))}><Icon name={c.dark ? 'white-balance-sunny' : 'weather-night'} color="#fff" /></Tap>
         </View>

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
 import { useApp } from '../store';
-import { Card, Icon, IconName, Segments, T, Tap } from '../ui';
-import { useField } from './Worship';
+import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
+import { QuranRecord, useField } from './Worship';
 
 // The design of the reading section. No Quran text is in the app yet.
 const BN = 'ফাতিহা|বাকারা|আলে ইমরান|নিসা|মায়িদা|আনআম|আরাফ|আনফাল|তাওবা|ইউনুস|হুদ|ইউসুফ|রাদ|ইবরাহীম|হিজর|নাহল|বনী ইসরাঈল|কাহফ|মারইয়াম|ত্বাহা|আম্বিয়া|হাজ্জ|মুমিনূন|নূর|ফুরকান|শুআরা|নামল|কাসাস|আনকাবূত|রূম|লুকমান|সাজদা|আহযাব|সাবা|ফাতির|ইয়াসীন|সাফফাত|সোয়াদ|যুমার|মুমিন|হা-মীম সাজদা|শূরা|যুখরুফ|দুখান|জাসিয়া|আহকাফ|মুহাম্মাদ|ফাতহ|হুজুরাত|ক্বাফ|যারিয়াত|তূর|নাজম|কামার|আর-রাহমান|ওয়াকিয়া|হাদীদ|মুজাদালা|হাশর|মুমতাহিনা|সাফ|জুমুআ|মুনাফিকূন|তাগাবুন|তালাক|তাহরীম|মুলক|কলম|হাক্কা|মাআরিজ|নূহ|জিন|মুযযাম্মিল|মুদ্দাসসির|কিয়ামাহ|দাহর|মুরসালাত|নাবা|নাযিআত|আবাসা|তাকভীর|ইনফিতার|মুতাফফিফীন|ইনশিকাক|বুরূজ|তারিক|আলা|গাশিয়া|ফাজর|বালাদ|শামস|লাইল|দুহা|ইনশিরাহ|তীন|আলাক|কদর|বাইয়্যিনা|যিলযাল|আদিয়াত|কারিআ|তাকাসুর|আসর|হুমাযা|ফীল|কুরাইশ|মাউন|কাওসার|কাফিরূন|নাসর|লাহাব|ইখলাস|ফালাক|নাস'.split('|');
@@ -11,6 +11,11 @@ export type Version = 'hifz' | 'noorani';
 // A place to open: 's:2:255' is surah 2 ayah 255, 'p:3' is para 3, 'g:12' is page 12.
 type Spot = string;
 const LINES = { hifz: 15, noorani: 9 };
+// The order a beginner learns in. Only the first lesson has its content so far.
+const LESSONS: [string, string][] = [['Arabic letters', 'আরবি হরফ পরিচয়'], ['Letter shapes and joining', 'হরফের রূপ ও যুক্ত হরফ'], ['Fatha, kasra, damma', 'যবর, যের, পেশ'], ['Tanween', 'তানভীন (দুই যবর, যের, পেশ)'],
+  ['Sukun (jazm)', 'জযম বা সাকিন'], ['Tashdid', 'তাশদীদ'], ['Madd (long sounds)', 'মাদ্দ (টেনে পড়া)'], ['Noon sakin and tanween rules', 'নূন সাকিন ও তানভীনের নিয়ম'], ['Meem sakin rules', 'মীম সাকিনের নিয়ম'], ['Stopping (waqf)', 'ওয়াকফ (থামার নিয়ম)']];
+const LETTERS = 'ا ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن و ه ء ي'.split(' ');
+const SOUNDS = 'আলিফ বা তা ছা জীম হা খা দাল যাল রা যা সীন শীন সোয়াদ দোয়াদ ত্ব য আইন গাইন ফা ক্বাফ কাফ লাম মীম নূন ওয়াও হা হামযা ইয়া'.split(' ');
 
 const latin = (v: string) => v.replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
 // Spelling differs from person to person, so vowel length, doubled letters and punctuation are ignored.
@@ -34,7 +39,7 @@ function search(q: string): Spot[] {
 }
 
 export default function Mushaf() {
-  const { c, t, data, update, onBack } = useApp();
+  const { c, t, data, update, onBack, section } = useApp();
   const field = useField();
   const saved = data.mushaf ?? { version: 'hifz' as Version, marks: [] as Spot[] };
   const set = (x: Partial<typeof saved>) => update(d => ({ ...d, mushaf: { ...saved, ...x } }));
@@ -43,12 +48,17 @@ export default function Mushaf() {
   const [open, setOpen] = useState<Spot | null>(null);
   const [night, setNight] = useState(false);
   const [big, setBig] = useState(false);
+  const [record, setRecord] = useState(section === 'quran');
+  useEffect(() => setRecord(section === 'quran'), [section]);
+  const [learning, setLearning] = useState(true);
+  const [lesson, setLesson] = useState<number | null>(null);
+  const [letter, setLetter] = useState<number | null>(null);
   // Back closes the page first.
   useEffect(() => {
-    if (!open) return;
-    onBack.current = () => { setOpen(null); return true; };
+    if (!open && lesson === null) return;
+    onBack.current = () => { setOpen(null); setLesson(null); setLetter(null); return true; };
     return () => { onBack.current = null; };
-  }, [open, onBack]);
+  }, [open, lesson, onBack]);
 
   const bangla = data.lang === 'bn';
   const num = (n: number) => (bangla ? n.toLocaleString('bn-BD', { useGrouping: false }) : String(n));
@@ -60,6 +70,37 @@ export default function Mushaf() {
     return `${surah(+n)}${a ? ` · ${t('ayah')} ${num(+a)}` : ''}`;
   };
   const show = (spot: Spot) => { setFind(''); setOpen(spot); set({ last: spot }); };
+
+  const passed = saved.lessons ?? [];
+  if (lesson !== null) {
+    const done = passed.includes(lesson);
+    return (
+      <View style={{ gap: 10 }}>
+        <View>
+          <T size={12} w="bold" color={c.gold}>{t('lessonWord')} {num(lesson + 1)}</T>
+          <T size={22} w="black">{LESSONS[lesson][bangla ? 1 : 0]}</T>
+        </View>
+        {lesson === 0 ? (
+          <>
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 }}>
+              {LETTERS.map((x, i) => (
+                <Tap key={i} label={SOUNDS[i]} accessibilityState={{ selected: letter === i }} onPress={() => setLetter(i)} style={{ flexBasis: '17%', flexGrow: 1, maxWidth: '19%', height: 72, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: letter === i ? c.soft : c.card, borderWidth: letter === i ? 2 : 1, borderColor: letter === i ? c.green : c.line }}>
+                  <T size={30} style={{ fontFamily: 'Amiri_400Regular', lineHeight: 46 }}>{x}</T>
+                  <T size={10} color={c.muted}>{SOUNDS[i]}</T>
+                </Tap>
+              ))}
+            </View>
+          </>
+        ) : (
+          <Card><T color={c.muted} style={{ textAlign: 'center', paddingVertical: 40 }}>{t('lessonLater')}</T></Card>
+        )}
+        <View accessibilityState={{ disabled: true }} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, opacity: 0.4 }}>
+          <Icon name="volume-high" /><T w="bold" color={c.green}>{t('soundLater')}</T>
+        </View>
+        <Chip label={`${done ? '✓ ' : ''}${t('lessonDone')}`} on={done} onPress={() => set({ lessons: done ? passed.filter(x => x !== lesson) : [...passed, lesson] })} />
+      </View>
+    );
+  }
 
   if (open) {
     const [kind, n] = open.split(':');
@@ -119,7 +160,29 @@ export default function Mushaf() {
   return (
     <View style={{ gap: 10 }}>
       <T size={26} w="black">{t('quran')}</T>
-      <Segments value={saved.version} options={[{ id: 'hifz', name: t('mushafHifz') }, { id: 'noorani', name: t('mushafNoorani') }]} onChange={version => set({ version })} />
+      <Segments value={record ? 'record' : saved.version} options={[{ id: 'hifz', name: t('hifzShort') }, { id: 'noorani', name: t('nooraniShort') }, { id: 'record', name: t('recordShort') }]} onChange={x => { setRecord(x === 'record'); if (x !== 'record') set({ version: x }); }} />
+      {!record && saved.version === 'noorani' && (
+        <Segments value={learning ? 'learn' : 'read'} options={[{ id: 'learn', name: t('learnWord') }, { id: 'read', name: t('readShort') }]} onChange={x => setLearning(x === 'learn')} />
+      )}
+      {record ? <QuranRecord /> : saved.version === 'noorani' && learning ? (
+        <>
+          <View style={{ gap: 6 }}>
+            <T size={12} w="bold" color={c.muted}>{num(passed.length)}/{num(LESSONS.length)} {t('lessonsLearnt')}</T>
+            <Bar value={passed.length} max={LESSONS.length} />
+          </View>
+          <Card style={{ paddingVertical: 4, gap: 0 }}>
+            {LESSONS.map((x, i) => (
+              <Tap key={i} label={x[bangla ? 1 : 0]} onPress={() => setLesson(i)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderBottomWidth: i === LESSONS.length - 1 ? 0 : 1, borderColor: c.line }}>
+                <View style={{ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: passed.includes(i) ? c.green : c.soft }}>
+                  {passed.includes(i) ? <Icon name="check" size={18} color={c.onGreen} /> : <T w="black" color={c.green}>{num(i + 1)}</T>}
+                </View>
+                <T w="bold" style={{ flex: 1 }}>{x[bangla ? 1 : 0]}</T>
+                <Icon name="chevron-right" size={18} color={c.muted} />
+              </Tap>
+            ))}
+          </Card>
+        </>
+      ) : (<>
       <TextInput {...field} accessibilityLabel={t('quranFind')} value={find} onChangeText={setFind} placeholder={t('quranFind')} autoCorrect={false} />
       {find.trim() ? (
         <Card style={{ paddingVertical: 4, gap: 0 }}>
@@ -150,6 +213,7 @@ export default function Mushaf() {
           )}
         </>
       )}
+      </>)}
     </View>
   );
 }

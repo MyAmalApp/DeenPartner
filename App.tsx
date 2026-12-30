@@ -28,9 +28,9 @@ import { darkColors, light } from './src/theme';
 import { Icon, IconName, T, Tap } from './src/ui';
 
 const SCREENS = { home: Home, worship: WorshipScreen, planner: Planner, community: Compete, board: Leaderboard, friday: FridayChallenge, profile: Profile, deeds: Deeds, mushaf: Mushaf };
-const TABS: [Exclude<Tab, 'deeds' | 'friday' | 'mushaf'>, IconName, IconName][] = [
-  ['home', 'home-outline', 'home'], ['worship', 'moon-waning-crescent', 'moon-waning-crescent'], 
-  ['community', 'sword-cross', 'sword-cross'], ['board', 'trophy-outline', 'trophy'], ['profile', 'account-circle-outline', 'account-circle'],
+const TABS: [Exclude<Tab, 'deeds' | 'friday' | 'profile'>, IconName, IconName][] = [
+  ['home', 'home-outline', 'home'], ['worship', 'moon-waning-crescent', 'moon-waning-crescent'], ['mushaf', 'book-open-outline', 'book-open'],
+  ['community', 'sword-cross', 'sword-cross'], ['board', 'trophy-outline', 'trophy'],
 ];
 
 function Shell({ tab }: { tab: Tab }) {
@@ -64,12 +64,12 @@ function Shell({ tab }: { tab: Tab }) {
       </KeyboardAvoidingView>
       <View style={{ flexDirection: 'row', backgroundColor: c.card, borderTopWidth: 1, borderColor: c.line, paddingTop: 8, paddingBottom: Math.max(8, inset.bottom) }}>
         {TABS.map(([id, off, on]) => {
-          const sel = id === tab || (id === 'community' && tab === 'friday') || (id === 'worship' && tab === 'mushaf') || (id === 'home' && (tab === 'deeds' || tab === 'planner'));
+          const sel = id === tab || (id === 'community' && tab === 'friday') || (id === 'home' && (tab === 'deeds' || tab === 'planner' || tab === 'profile'));
           return (
-            <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: sel }} label={t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)} onPress={() => go(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
+            <Tap key={id} accessibilityRole="tab" accessibilityState={{ selected: sel }} label={t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id === 'mushaf' ? 'quran' : id)} onPress={() => go(id)} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
               <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16, backgroundColor: sel ? c.soft : 'transparent' }}><Icon name={sel ? on : off} size={23} color={sel ? c.green : c.muted} /></View>
               {id === 'community' && <Badge count={inbox.total} style={{ position: 'absolute', top: -4, left: '56%' }} />}
-              <T size={11} w={sel ? 'black' : 'med'} color={sel ? c.green : c.muted}>{t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id)}</T>
+              <T size={11} w={sel ? 'black' : 'med'} color={sel ? c.green : c.muted}>{t(id === 'community' ? 'compete' : id === 'board' ? 'leaderboard' : id === 'mushaf' ? 'quran' : id)}</T>
             </Tap>
           );
         })}
@@ -125,7 +125,10 @@ export default function App() {
   const onBack = useRef<null | (() => boolean)>(null);
   const [tick, setTick] = useState(0);
   const go = (next: Tab, w?: Worship) => {
+    // Quran counting lives in the Quran section.
+    if (next === 'worship' && w === 'quran') next = 'mushaf';
     if (w) setSection(w);
+    else if (next === 'mushaf') setSection('istighfar');
     if (next === 'home') history.current = [];
     else if (next !== tab) history.current.push(tab);
     setTab(next);
