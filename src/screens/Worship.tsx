@@ -125,7 +125,7 @@ function DayNumber({ field: key, title, note }: { field: 'ayahs' | 'nafl'; title
 }
 
 function Quran() {
-  const { c, t, data, day, update, updateDay } = useApp();
+  const { c, t, data, day, update, updateDay, go } = useApp();
   const field = useField();
   const q = data.quran, max = AYAHS[q.surah - 1];
   const [open, setOpen] = useState(false);
@@ -136,6 +136,11 @@ function Quran() {
   const pages = (n: number) => updateDay(d => ({ ...d, pages: Math.max(0, d.pages + n) }));
   return (
     <View style={{ gap: 12 }}>
+      <Tap label={t('readQuran')} onPress={() => go('mushaf')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: c.green }}>
+        <Icon name="book-open-page-variant-outline" size={26} color={c.onGreen} />
+        <T size={16} w="black" color={c.onGreen} style={{ flex: 1 }}>{t('readQuran')}</T>
+        <Icon name="chevron-right" color={c.onGreen} />
+      </Tap>
       <Card>
         <T size={11} w="black" color={c.gold} style={{ letterSpacing: 1.4, textTransform: 'uppercase' }}>{t('cont')}</T>
         <T size={28} w="black">{SURAHS[q.surah - 1]}</T>
