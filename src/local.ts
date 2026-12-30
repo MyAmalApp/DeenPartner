@@ -9,7 +9,8 @@ const KEY = 'amalora.testGroups';
 
 export async function localRpc(fn: string, a: Record<string, any>): Promise<unknown> {
   const s: State = JSON.parse((await AsyncStorage.getItem(KEY)) ?? '{"name":"","groups":[],"rows":[]}');
-  const sum = (category: string, from: string) => s.rows.filter(r => r.category === category && r.day >= from).reduce((n, r) => n + r.count, 0);
+  const one = (category: string, from: string) => s.rows.filter(r => r.category === category && r.day >= from).reduce((n, r) => n + r.count, 0);
+  const sum = (category: string, from: string): number => (category === 'all' ? one('istighfar', from) + one('durood', from) + one('zikr', from) + Math.max(one('quran', from) * 100, one('ayahs', from) * 10) : one(category, from));
   const group = s.groups.find(g => g.id === a.p_group);
   let out: unknown = null;
   if (fn === 'set_name') s.name = a.p_name;
@@ -24,7 +25,7 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'my_groups') out = s.groups.map(g => ({ ...g, categories: g.categories ?? ['istighfar', 'durood', 'zikr', 'quran', 'ayahs'], code: '', role: 'admin', status: 'active', members: 1 }));
   else if (fn === 'group_board') out = [{ user_id: 'me', name: s.name, total: sum(a.p_category, a.p_from), is_me: true, role: 'admin' }];
   else if (fn === 'pending_members' || fn === 'search_groups' || fn === 'my_invites') out = [];
-  else if (fn === 'group_versus') out = s.groups.filter(g => g.versus && (g.categories?.includes(a.p_category) ?? true)).map(g => ({ name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true }));
+  else if (fn === 'group_versus') out = s.groups.filter(g => g.versus && (a.p_category === 'all' || (g.categories?.includes(a.p_category) ?? true))).map(g => ({ name: g.name, total: sum(a.p_category, a.p_from), members: 1, is_mine: true }));
   // Test mode only has you in the group. The full word list lives in the database.
   else if (fn === 'set_group_badge') Object.assign(group ?? {}, { icon: a.p_icon, color: a.p_color });
   else if (fn === 'group_badges') out = (s.groups as any[]).filter(g => (g.icon || g.color != null) && a.p_ids.includes(g.id)).map(g => ({ id: g.id, icon: g.icon, color: g.color }));
@@ -57,7 +58,8 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
     const points = s.rows.reduce((n, r) => n + (r.category === 'quran' ? r.count * 10 : r.count), 0);
     return { id: g.id, name: g.name, type: g.type, description: g.description ?? '', points, level: Math.min(50, Math.floor((1 + Math.sqrt(1 + points / 125)) / 2)), members: 1, approval: g.approval, district: s.place?.district ?? null };
   });
-  else if (fn === 'group_ranks') out = s.groups.filter(g => (!a.p_type || g.type === a.p_type) && (g.categories?.includes(a.p_category) ?? true) && (a.p_scope === 'world' || s.place))
+  else if (fn === 'has_overall') out = true;
+  else if (fn === 'group_ranks') out = s.groups.filter(g => (!a.p_type || g.type === a.p_type) && (a.p_category === 'all' || (g.categories?.includes(a.p_category) ?? true)) && (a.p_scope === 'world' || s.place))
     .map(g => ({ id: g.id, name: g.name, type: g.type, total: sum(a.p_category, a.p_from), members: 1, is_mine: true, district: s.place?.district, country: s.place?.country }));
   else if (fn === 'group_record') {
     const of = s.groups.find(g => g.id === a.p_group);

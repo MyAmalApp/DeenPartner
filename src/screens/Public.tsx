@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { db, joinRanking, rpc, sync } from '../api';
-import { CATS } from '../compete';
+import { needOverall, Ranked } from './Leaderboard';
 import { useApp } from '../store';
 import { Chip, Icon, T, Tap } from '../ui';
 import { from, useAction } from './Groups';
@@ -15,7 +15,7 @@ export type Scope = 'district' | 'country' | 'world';
 const ISO3: Record<string, string> = { BD: 'BGD', IN: 'IND', PK: 'PAK', SA: 'SAU', AE: 'ARE', MY: 'MYS', GB: 'GBR', US: 'USA' };
 const label = (code: string) => `${flag(code)} ${ISO3[code] ?? code}`;
 
-export default function Public({ scope, cat, period, filters, onCount, onView }: { scope: Scope; cat: number; period: number; filters: ReactNode; onCount: () => void; onView: (id: string) => void }) {
+export default function Public({ scope, cat, period, filters, onCount, onView }: { scope: Scope; cat: Ranked; period: number; filters: ReactNode; onCount: () => void; onView: (id: string) => void }) {
   const { c, t, data, go } = useApp();
   const { busy, error, run } = useAction();
   const [rows, setRows] = useState<Row[]>([]);
@@ -24,7 +24,8 @@ export default function Public({ scope, cat, period, filters, onCount, onView }:
   const load = useCallback(() => run(async () => {
     await joinRanking(data);
     await sync(data);
-    setRows(await rpc<Row[]>('public_board', { p_scope: scope, p_category: CATS[cat], p_from: from(period) }));
+    await needOverall(cat, t('newNeedSql'));
+    setRows(await rpc<Row[]>('public_board', { p_scope: scope, p_category: cat, p_from: from(period) }));
   }), [run, data, scope, cat, period]);
   useEffect(() => { load(); }, [load]);
   const sub = (r: Row) => {

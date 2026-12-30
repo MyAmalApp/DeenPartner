@@ -1469,3 +1469,99 @@ revoke execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), 
   public.create_poll(uuid, text, text[]), public.vote_poll(bigint, int), public.end_poll(bigint, boolean), public.poll_list(uuid) from public, anon;
 grant execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.set_para(uuid, int, int), public.khatm_state(uuid),
   public.create_poll(uuid, text, text[]), public.vote_poll(bigint, int), public.end_poll(bigint, boolean), public.poll_list(uuid) to authenticated;
+
+-- "Overall" in the leaderboard: p_category 'all'. One point for each dhikr, 100 for a Quran page or 10 for an ayah
+-- (whichever of the two is more, for each person). Anyone hiding a number has their total hidden too.
+create or replace function public.has_overall() returns boolean language sql immutable set search_path = public, pg_temp as $$ select true $$;
+revoke execute on function public.has_overall() from public, anon;
+grant execute on function public.has_overall() to authenticated;
+
+create or replace function public.group_board(p_group uuid, p_category text, p_from date)
+returns table (user_id uuid, name text, total bigint, is_me boolean, role text, place bigint, hidden boolean, group_total bigint)
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform need_member(p_group);
+  return query
+  with s as (
+    select m.user_id as uid, p.name as nm, m.role as rl, (case when p_category = 'all' then cardinality(p.hidden) > 0 else p_category = any(p.hidden) end) as hid, (case when p_category = 'all' then coalesce(sum(a.count) filter (where a.category not in ('quran','ayahs')), 0)
+        + greatest(coalesce(sum(a.count) filter (where a.category = 'quran'), 0) * 100, coalesce(sum(a.count) filter (where a.category = 'ayahs'), 0) * 10)
+      else coalesce(sum(a.count), 0) end)::bigint as tot
+    from members m join profiles p on p.id = m.user_id
+    left join activity a on a.user_id = m.user_id and (a.category = p_category or (p_category = 'all' and a.category in ('istighfar','durood','zikr','quran','ayahs'))) and (p_category <> 'all' or a.category = any((select g.categories from groups g where g.id = p_group)::text[])) and a.day >= greatest(p_from, current_date - 31, m.joined_at::date)
+    where m.group_id = p_group and m.status = 'active' group by m.user_id, p.name, m.role, p.hidden)
+  select s.uid, s.nm, case when s.hid and s.uid <> auth.uid() then null else s.tot end, s.uid = auth.uid(), s.rl,
+    rank() over (order by s.tot desc), s.hid, (sum(s.tot) over ())::bigint
+  from s order by s.tot desc, s.nm;
+end $$;
+
+create or replace function public.public_board(p_scope text, p_category text, p_from date)
+returns table (user_id uuid, name text, district text, total bigint, is_me boolean, place bigint, country text, hidden boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  scores as (
+    select p.user_id, f.name, p.district, p.country, (case when p_category = 'all' then cardinality(f.hidden) > 0 else p_category = any(f.hidden) end) as hid,
+      (case when p_category = 'all' then coalesce(sum(a.count) filter (where a.category not in ('quran','ayahs')), 0)
+        + greatest(coalesce(sum(a.count) filter (where a.category = 'quran'), 0) * 100, coalesce(sum(a.count) filter (where a.category = 'ayahs'), 0) * 10)
+      else coalesce(sum(a.count), 0) end)::bigint as total
+    from public_players p join profiles f on f.id = p.user_id
+    left join activity a on a.user_id = p.user_id and (a.category = p_category or (p_category = 'all' and a.category in ('istighfar','durood','zikr','quran','ayahs'))) and a.day >= greatest(p_from, current_date - 31, p.joined)
+    where (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))
+      and (p.user_id = auth.uid() or (select count(*) from reports r where r.target = p.user_id) < 5)
+    group by p.user_id, f.name, p.district, p.country, f.hidden),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s)
+  select r.user_id, r.name, r.district, case when r.hid and r.user_id <> auth.uid() then null else r.total end,
+    r.user_id = auth.uid(), r.place, r.country, r.hid from ranked r
+  where r.place <= 50 or r.user_id = auth.uid() order by r.place, r.name limit 60
+$$;
+
+create or replace function public.friend_board(p_category text, p_from date)
+returns table (user_id uuid, name text, total bigint, is_me boolean, place bigint, hidden boolean)
+language sql security definer set search_path = public, pg_temp as $$
+  with people as (
+    select auth.uid() as uid
+    union select case when f.requester = auth.uid() then f.addressee else f.requester end from friendships f
+      where f.accepted and auth.uid() in (f.requester, f.addressee)),
+  s as (
+    select p.id as uid, p.name as nm, (case when p_category = 'all' then cardinality(p.hidden) > 0 else p_category = any(p.hidden) end) as hid, (case when p_category = 'all' then coalesce(sum(a.count) filter (where a.category not in ('quran','ayahs')), 0)
+        + greatest(coalesce(sum(a.count) filter (where a.category = 'quran'), 0) * 100, coalesce(sum(a.count) filter (where a.category = 'ayahs'), 0) * 10)
+      else coalesce(sum(a.count), 0) end)::bigint as tot
+    from people x join profiles p on p.id = x.uid
+    left join activity a on a.user_id = p.id and (a.category = p_category or (p_category = 'all' and a.category in ('istighfar','durood','zikr','quran','ayahs'))) and a.day >= greatest(p_from, current_date - 31)
+    group by p.id, p.name, p.hidden),
+  ranked as (select s.*, rank() over (order by s.tot desc) as pl from s)
+  select r.uid, r.nm, case when r.hid and r.uid <> auth.uid() then null else r.tot end, r.uid = auth.uid(), r.pl, r.hid
+  from ranked r order by r.pl, r.nm
+$$;
+
+create or replace function public.group_ranks(p_type text, p_scope text, p_category text, p_from date)
+returns table (id uuid, name text, total bigint, members bigint, is_mine boolean, district text, country text, place bigint, type text, level int)
+language sql security definer set search_path = public, pg_temp as $$
+  with me as (select * from public_players x where x.user_id = auth.uid()),
+  listed as (
+    select g.id, g.name, g.type, p.district, p.country, g.categories from groups g
+    left join lateral (select pp.district, pp.country from members m join public_players pp on pp.user_id = m.user_id
+      where m.group_id = g.id and m.role = 'admin' and m.status = 'active' order by m.joined_at limit 1) p on true
+    where (p_type = '' or g.type = p_type) and (p_category = 'all' or p_category = any(g.categories))
+      and (p_scope = 'world'
+        or (p_scope = 'country' and p.country = (select country from me))
+        or (p_scope = 'district' and p.country = (select country from me) and p.district = (select district from me)))),
+  scores as (
+    select l.id, l.name, l.type, l.district, l.country,
+      coalesce((select sum(x.pts) from (select (case when p_category = 'all' then coalesce(sum(h.count) filter (where h.category not in ('quran','ayahs')), 0)
+        + greatest(coalesce(sum(h.count) filter (where h.category = 'quran'), 0) * 100, coalesce(sum(h.count) filter (where h.category = 'ayahs'), 0) * 10)
+      else coalesce(sum(h.count), 0) end)::bigint as pts
+        from group_history h where h.group_id = l.id and (h.category = p_category or (p_category = 'all' and h.category in ('istighfar','durood','zikr','quran','ayahs'))) and (p_category <> 'all' or h.category = any(l.categories)) and h.day >= greatest(p_from, current_date - 31)
+        group by h.user_id) x), 0)::bigint as total,
+      count(distinct m.user_id) as members, bool_or((case when p_category = 'all' then cardinality(f.hidden) > 0 else p_category = any(f.hidden) end)) as hid,
+      exists (select 1 from members x where x.group_id = l.id and x.user_id = auth.uid() and x.status = 'active') as mine
+    from listed l join members m on m.group_id = l.id and m.status = 'active' join profiles f on f.id = m.user_id
+    group by l.id, l.name, l.type, l.district, l.country, l.categories),
+  ranked as (select s.*, rank() over (order by s.total desc) as place from scores s),
+  top as (select * from ranked order by place, name limit 50)
+  -- A group of one would give away that person's hidden number.
+  select r.id, r.name, case when r.members = 1 and r.hid and not r.mine then null else r.total end, r.members, r.mine, r.district, r.country, r.place,
+    r.type, points_level(group_points(r.id))
+  from top r order by r.place, r.name
+$$;
