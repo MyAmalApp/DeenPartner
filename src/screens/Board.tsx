@@ -84,20 +84,22 @@ export function Ranks({ entries }: { entries: Entry[] }) {
   return (
     <View style={{ gap: 10 }}>
       {top.length > 0 && (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 6 }}>
           {[top[1], top[0], top[2]].map((e, i) => {
-            const middle = i === 1;
             if (!e) return <View key={i} style={{ flex: 1 }} />;
             const metal = metalOf(e)!;
             return (
               <LinearGradient key={e.key} colors={c.dark ? metal.dark : metal.card} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
-                style={{ flex: middle ? 1.2 : 1, minWidth: 0, marginTop: middle ? 0 : 26, alignItems: 'center', gap: 3, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 18, borderWidth: e.me ? 3 : 1.5, borderColor: e.me ? c.green : metal.face }}>
-                <Framed e={e} width={middle ? 112 : 90} />
+                style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 18, borderWidth: e.me ? 3 : 1.5, borderColor: e.me ? c.green : metal.face }}>
+                <Framed e={e} width={96} />
                 <View style={{ alignSelf: 'stretch', alignItems: 'center' }}>
-                  <Who e={e} size={middle ? 15 : 13} />
+                  <Who e={e} size={14} />
                 </View>
-                <Score n={e.score} size={middle ? 20 : 16} />
-                {e.action}
+                {/* score and buttons line up along the bottom of all three */}
+                <View style={{ flexGrow: 1, justifyContent: 'flex-end', alignItems: 'center', gap: 3 }}>
+                  <Score n={e.score} size={18} />
+                  {e.action}
+                </View>
               </LinearGradient>
             );
           })}
