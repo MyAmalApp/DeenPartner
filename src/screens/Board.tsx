@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Image, ScrollView, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Polygon } from 'react-native-svg';
+import { HOLE, RANK_FRAMES } from '../rankArt';
 import { useApp } from '../store';
 import { Icon, T, Tap } from '../ui';
 
@@ -19,39 +19,34 @@ const METAL = [
 const metalOf = (e: Entry) => (e.rank <= 3 && e.score !== 0 ? METAL[e.rank - 1] : null);
 const ORDINAL = { en: ['1st', '2nd', '3rd'], bn: ['১ম', '২য়', '৩য়'] };
 
-// A hexagon medal showing the place.
-function Badge({ rank, size }: { rank: number; size: number }) {
+const initial = (name: string) => [...name.trim()].slice(0, 1).join('').toUpperCase();
+const tint = (name: string) => AVATAR[(name.codePointAt(0) ?? 0) % AVATAR.length];
+
+// 1st, 2nd and 3rd stand inside their own frame.
+function Framed({ e, width }: { e: Entry; width: number }) {
   const { data } = useApp();
-  const m = METAL[rank - 1];
+  const hole = HOLE.size * width;
   return (
-    <View style={{ width: size, height: size * 1.1, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size * 1.1} viewBox="0 0 40 44" style={{ position: 'absolute' }}>
-        <Polygon points="20,1 38.5,11.5 38.5,32.5 20,43 1.5,32.5 1.5,11.5" fill={m.edge} stroke="#FFFFFF" strokeWidth={2} />
-        <Polygon points="20,7 33,14.5 33,29.5 20,37 7,29.5 7,14.5" fill={m.face} />
-      </Svg>
-      <T size={size * 0.34} w="black" color="#2B2005">{ORDINAL[data.lang][rank - 1]}</T>
+    <View accessible accessibilityLabel={ORDINAL[data.lang][e.rank - 1]} style={{ width, height: width }}>
+      <View style={{ position: 'absolute', left: HOLE.left * width - 1, top: HOLE.top * width - 1, width: hole + 2, height: hole + 2, borderRadius: hole, alignItems: 'center', justifyContent: 'center', paddingBottom: hole * 0.14, backgroundColor: tint(e.name) }}>
+        <T size={hole * 0.44} w="black" color="#fff">{initial(e.name)}</T>
+      </View>
+      <Image source={{ uri: RANK_FRAMES[e.rank - 1] }} style={{ width, height: width }} />
     </View>
   );
 }
 
 export function Avatar({ e, size }: { e: Entry; size: number }) {
   const { c } = useApp();
-  const metal = metalOf(e);
+  if (metalOf(e)) return <Framed e={e} width={Math.round(size * 1.4)} />;
   return (
-    <View style={{ width: size + 14, alignItems: 'center', paddingTop: metal && e.rank === 1 ? size * 0.3 : 0 }}>
-      {metal && e.rank === 1 && <View style={{ position: 'absolute', top: -size * 0.04 }}><Icon name="crown" size={size * 0.5} color="#E0A800" /></View>}
-      <View style={{ width: size, height: size, borderRadius: size / 2, padding: metal ? 3 : 0, backgroundColor: metal?.edge ?? 'transparent' }}>
-        <View style={{ flex: 1, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', borderWidth: metal ? 2 : 0, borderColor: '#FFFFFF', backgroundColor: AVATAR[(e.name.codePointAt(0) ?? 0) % AVATAR.length] }}>
-          <T size={size * 0.36} w="black" color="#fff">{[...e.name.trim()].slice(0, 1).join('').toUpperCase()}</T>
-        </View>
+    <View style={{ width: size + 14, alignItems: 'center' }}>
+      <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: tint(e.name) }}>
+        <T size={size * 0.36} w="black" color="#fff">{initial(e.name)}</T>
       </View>
-      {metal ? (
-        <View style={{ marginTop: -size * 0.24 }}><Badge rank={e.rank} size={Math.max(24, size * 0.52)} /></View>
-      ) : (
-        <View style={{ marginTop: -10, minWidth: 24, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', backgroundColor: c.soft, borderWidth: 1, borderColor: c.card }}>
-          <T size={12} w="black" color={c.green}>{e.rank}</T>
-        </View>
-      )}
+      <View style={{ marginTop: -10, minWidth: 24, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', backgroundColor: c.soft, borderWidth: 1, borderColor: c.card }}>
+        <T size={12} w="black" color={c.green}>{e.rank}</T>
+      </View>
     </View>
   );
 }
@@ -71,26 +66,43 @@ function Name({ e, size }: { e: Entry; size: number }) {
   );
 }
 
-// The first three get large cards, everyone else a plain row.
+function Who({ e, size }: { e: Entry; size: number }) {
+  const { c, t } = useApp();
+  return (
+    <>
+      <T size={size} w="black" numberOfLines={1} style={{ textAlign: 'center' }}>{e.name}</T>
+      {e.me && <T size={10} w="black" color={c.green}>{t(e.team ? 'yours' : 'you')}</T>}
+      {!!e.sub && <T size={10} color={c.muted} numberOfLines={2} style={{ textAlign: 'center' }}>{e.sub}</T>}
+    </>
+  );
+}
+
+// The first three stand on a podium, 1st in the middle; everyone else gets a plain row.
 export function Ranks({ entries }: { entries: Entry[] }) {
   const { c } = useApp();
-  const top = entries.slice(0, 3), rest = entries.slice(3);
+  const top = entries.slice(0, 3).filter(e => metalOf(e)), rest = entries.filter(e => !top.includes(e));
   return (
     <View style={{ gap: 10 }}>
-      {top.map(e => {
-        const metal = metalOf(e), first = e.rank === 1;
-        return (
-          <LinearGradient key={e.key} colors={metal ? (c.dark ? metal.dark : metal.card) : [c.card, c.card]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: first && metal ? 16 : 10, borderRadius: 24, borderWidth: e.me ? 3 : 1.5, borderColor: e.me ? c.green : metal?.face ?? c.line }}>
-            <Avatar e={e} size={first ? 66 : 54} />
-            <Name e={e} size={first ? 18 : 16} />
-            <View style={{ minWidth: 64, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: c.card, borderWidth: 1.5, borderColor: metal?.face ?? c.line }}>
-              <Score n={e.score} size={first ? 20 : 17} />
-            </View>
-            {e.action}
-          </LinearGradient>
-        );
-      })}
+      {top.length > 0 && (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+          {[top[1], top[0], top[2]].map((e, i) => {
+            const middle = i === 1;
+            if (!e) return <View key={i} style={{ flex: 1 }} />;
+            const metal = metalOf(e)!;
+            return (
+              <LinearGradient key={e.key} colors={c.dark ? metal.dark : metal.card} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
+                style={{ flex: middle ? 1.2 : 1, minWidth: 0, marginTop: middle ? 0 : 26, alignItems: 'center', gap: 3, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 18, borderWidth: e.me ? 3 : 1.5, borderColor: e.me ? c.green : metal.face }}>
+                <Framed e={e} width={middle ? 112 : 90} />
+                <View style={{ alignSelf: 'stretch', alignItems: 'center' }}>
+                  <Who e={e} size={middle ? 15 : 13} />
+                </View>
+                <Score n={e.score} size={middle ? 20 : 16} />
+                {e.action}
+              </LinearGradient>
+            );
+          })}
+        </View>
+      )}
       {rest.length > 0 && (
         <View style={{ borderRadius: 22, backgroundColor: c.card, borderWidth: 1, borderColor: c.line, paddingHorizontal: 12 }}>
           {rest.map((e, i) => (
