@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { rpc } from '../api';
 import { useApp } from '../store';
-import { Bar, Card, Chip, Icon, T, Tap } from '../ui';
+import { Bar, Card, Chip, Icon, Segments, T, Tap } from '../ui';
 import { useField } from './Worship';
 
 type Part = { para: number; name: string; mine: boolean; done: boolean; pct: number };
@@ -40,56 +40,57 @@ export function GroupKhatm({ group, staff, admin }: { group: string; staff: bool
   const whole = Math.floor(parts.reduce((a, x) => a + x.pct, 0) / 30);
   const mine = parts.filter(x => x.mine && !x.done);
   const one = at(chosen);
+  const link = (label: string, onPress: () => void) => <Tap onPress={onPress} style={{ paddingVertical: 4 }}><T size={12} w="bold" color={c.goldText}>{label}</T></Tap>;
   return (
-    <Card>
+    <Card style={{ padding: 14, gap: 8 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
         <T w="black">{t('khatmTitle')}</T>
-        {!!data?.finished && <T size={12} w="bold" color={c.goldText}>{t('khatmFinished')}: {data.finished}</T>}
+        {data?.active ? <T w="black" color={c.green}>{whole}%</T> : !!data?.finished && <T size={12} w="bold" color={c.goldText}>{t('khatmFinished')}: {data.finished}</T>}
       </View>
       {data && !data.active && <>
-        <T color={c.muted}>{t(staff ? 'khatmNoneAdmin' : 'khatmNone')}</T>
+        <T size={13} color={c.muted}>{t(staff ? 'khatmNoneAdmin' : 'khatmNone')}</T>
         {staff && <Chip on label={t('khatmStart')} onPress={() => { setChosen(0); act('start_khatm', { p_group: group }); }} />}
       </>}
       {data?.active && <>
         <Bar value={whole} max={100} />
-        <T size={12} color={c.muted}>{whole}% · {done}/30 {t('khatmRead')} · {30 - parts.length} {t('khatmFree')}</T>
-        {!!mine.length && <T size={13} w="bold" color={c.goldText}>{t('khatmMine')}: {mine.map(x => x.para).join(', ')}</T>}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {Array.from({ length: 30 }, (_, i) => i + 1).map(n => {
-            const p = at(n);
-            const bg = p?.done ? c.green : p ? c.goldSoft : c.soft;
-            const ink = p?.done ? c.onGreen : p ? c.goldText : c.text;
-            return (
-              <Tap key={n} label={`${t('paraWord')} ${n}`} accessibilityState={{ selected: chosen === n }} onPress={() => setChosen(chosen === n ? 0 : n)}
-                style={{ flexBasis: '14%', flexGrow: 1, height: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: bg, borderWidth: chosen === n || p?.mine ? 2 : 0, borderColor: chosen === n ? c.text : c.gold }}>
-                <T size={15} w="black" color={ink}>{n}</T>
-                {!!p && !p.done && <T size={9} w="bold" color={ink} numberOfLines={1}>{p.name.split(' ')[0]}</T>}
-                {!!p && <T size={9} w="black" color={ink}>{p.pct}%</T>}
-              </Tap>
-            );
-          })}
-        </View>
-        {!chosen && <T size={12} color={c.muted}>{t('khatmTap')}</T>}
-        {!!chosen && (
-          <View style={{ padding: 12, borderRadius: 14, backgroundColor: c.soft, gap: 8 }}>
-            <T w="black">{t('paraWord')} {chosen} · {one ? `${one.name} · ${one.pct}%` : t('paraOpen')}</T>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {!one && <Chip on label={t('paraTake')} onPress={() => act('take_para', { p_group: group, p_para: chosen })} />}
-              {one?.mine && <>
-                <T size={12} color={c.muted} style={{ flexBasis: '100%' }}>{t('paraHow')}</T>
-                {[0, 25, 50, 75, 100].map(n => <Chip key={n} grow on={one.pct === n} label={`${n}%`} onPress={() => act('set_para', { p_group: group, p_para: chosen, p_pct: n })} />)}
-              </>}
-              {one && !one.done && (one.mine || staff) && <Chip label={t(one.mine ? 'paraDrop' : 'paraFreeUp')} onPress={() => act('drop_para', { p_group: group, p_para: chosen })} />}
+        <T size={11} color={c.muted}>{done}/30 {t('khatmRead')} · {30 - parts.length} {t('khatmFree')}{mine.length ? ` · ${t('khatmMine')}: ${mine.map(x => x.para).join(', ')}` : ''}</T>
+        <View style={{ gap: 5 }}>
+          {[0, 1, 2, 3, 4].map(row => (
+            <View key={row} style={{ flexDirection: 'row', gap: 5 }}>
+              {[1, 2, 3, 4, 5, 6].map(col => {
+                const n = row * 6 + col;
+                const p = at(n);
+                const bg = p?.done ? c.green : p ? c.goldSoft : c.soft;
+                const ink = p?.done ? c.onGreen : p ? c.goldText : c.text;
+                return (
+                  <Tap key={n} label={`${t('paraWord')} ${n}`} accessibilityState={{ selected: chosen === n }} onPress={() => setChosen(chosen === n ? 0 : n)}
+                    style={{ flex: 1, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: bg, borderWidth: 2, borderColor: chosen === n ? c.text : p?.mine ? c.gold : 'transparent' }}>
+                    <T size={13} w="black" color={ink} style={{ lineHeight: 16 }}>{n}</T>
+                    {!!p && <T size={9} w="bold" color={ink} style={{ lineHeight: 11 }}>{p.pct}%</T>}
+                  </Tap>
+                );
+              })}
             </View>
+          ))}
+        </View>
+        {!chosen && <T size={11} color={c.muted}>{t('khatmTap')}</T>}
+        {!!chosen && (
+          <View style={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 }}>
+              <T size={13} w="black" numberOfLines={1} style={{ flex: 1 }}>{t('paraWord')} {chosen} · {one ? one.name : t('paraOpen')}{one && !one.mine ? ` · ${one.pct}%` : ''}</T>
+              {!one && <Tap onPress={() => act('take_para', { p_group: group, p_para: chosen })} style={{ paddingHorizontal: 14, height: 32, borderRadius: 16, justifyContent: 'center', backgroundColor: c.green }}><T size={12} w="bold" color={c.onGreen}>{t('paraTake')}</T></Tap>}
+              {one && !one.done && (one.mine || staff) && link(t(one.mine ? 'paraDrop' : 'paraFreeUp'), () => act('drop_para', { p_group: group, p_para: chosen }))}
+            </View>
+            {one?.mine && <Segments value={one.pct} options={[0, 25, 50, 75, 100].map(n => ({ id: n, name: `${n}%` }))} onChange={n => act('set_para', { p_group: group, p_para: chosen, p_pct: n })} />}
           </View>
         )}
         {admin && (cancelling
-          ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-              <T size={12} w="bold" style={{ flexBasis: '100%' }}>{t('khatmCancelAsk')}</T>
-              <Chip on label={t('khatmCancel')} onPress={() => { setCancelling(false); setChosen(0); act('cancel_khatm', { p_group: group }); }} />
-              <Chip label={t('close')} onPress={() => setCancelling(false)} />
+          ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <T size={11} style={{ flex: 1 }}>{t('khatmCancelAsk')}</T>
+              {link(t('khatmCancel'), () => { setCancelling(false); setChosen(0); act('cancel_khatm', { p_group: group }); })}
+              {link(t('close'), () => setCancelling(false))}
             </View>
-          : <Tap onPress={() => setCancelling(true)}><T size={12} color={c.muted} style={{ textAlign: 'center' }}>{t('khatmCancel')}</T></Tap>)}
+          : <Tap onPress={() => setCancelling(true)} style={{ alignSelf: 'flex-end' }}><T size={11} color={c.muted}>{t('khatmCancel')}</T></Tap>)}
       </>}
       {!!error && <T size={12} w="bold" color={c.goldText}>{error}</T>}
     </Card>
@@ -108,7 +109,7 @@ export function GroupPolls({ group, staff }: { group: string; staff: boolean }) 
   };
   return (
     <>
-      {staff && !writing && <Chip on label={t('pollNew')} onPress={() => setWriting(true)} />}
+      {staff && !writing && <Tap onPress={() => setWriting(true)} style={{ alignSelf: 'flex-end', paddingVertical: 2 }}><T w="bold" color={c.green}>+ {t('pollNew')}</T></Tap>}
       {staff && writing && (
         <Card>
           <T w="black">{t('pollNew')}</T>
@@ -128,17 +129,17 @@ export function GroupPolls({ group, staff }: { group: string; staff: boolean }) 
       {data?.map(p => {
         const total = (p.votes ?? []).reduce((a, b) => a + b, 0);
         return (
-          <Card key={p.id}>
-            <T size={15} w="black">📊 {p.question}</T>
+          <Card key={p.id} style={{ padding: 14, gap: 6 }}>
+            <T size={14} w="black">📊 {p.question}</T>
             {p.options.map((o, i) => {
               const n = p.votes?.[i] ?? 0;
               const pct = total ? Math.round((n / total) * 100) : 0;
               const picked = p.mine === i + 1;
               return (
                 <Tap key={i} label={o} accessibilityState={{ selected: picked, disabled: !p.open }} onPress={() => { if (p.open) act('vote_poll', { p_id: p.id, p_choice: i + 1 }); }}
-                  style={{ borderRadius: 12, borderWidth: picked ? 2 : 1, borderColor: picked ? c.green : c.line, overflow: 'hidden', minHeight: 44, justifyContent: 'center' }}>
+                  style={{ borderRadius: 12, borderWidth: picked ? 2 : 1, borderColor: picked ? c.green : c.line, overflow: 'hidden', minHeight: 36, justifyContent: 'center' }}>
                   <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${pct}%`, backgroundColor: c.soft }} />
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 5 }}>
                     <Icon name={picked ? 'check-circle' : 'circle-outline'} size={18} color={picked ? c.green : c.muted} />
                     <T w="bold" style={{ flex: 1 }}>{o}</T>
                     <T size={12} w="black" color={c.muted}>{n} · {pct}%</T>
@@ -146,13 +147,11 @@ export function GroupPolls({ group, staff }: { group: string; staff: boolean }) 
                 </Tap>
               );
             })}
-            <T size={11} color={c.muted}>{total} {t('pollVotes')} · {t(p.open ? 'pollSecret' : 'pollClosed')}</T>
-            {staff && (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {p.open && <Chip label={t('pollClose')} onPress={() => act('end_poll', { p_id: p.id, p_remove: false })} />}
-                <Chip label={t('chatDelete')} onPress={() => act('end_poll', { p_id: p.id, p_remove: true })} />
-              </View>
-            )}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <T size={11} color={c.muted} style={{ flex: 1 }}>{total} {t('pollVotes')} · {t(p.open ? 'pollSecret' : 'pollClosed')}</T>
+              {staff && p.open && <Tap onPress={() => act('end_poll', { p_id: p.id, p_remove: false })}><T size={12} w="bold" color={c.goldText}>{t('pollClose')}</T></Tap>}
+              {staff && <Tap label={t('chatDelete')} onPress={() => act('end_poll', { p_id: p.id, p_remove: true })}><Icon name="trash-can-outline" size={18} color={c.muted} /></Tap>}
+            </View>
           </Card>
         );
       })}

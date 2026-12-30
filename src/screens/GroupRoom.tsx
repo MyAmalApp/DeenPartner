@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db, Group, groupRanking, memberLimit, TeamRow, Milestone, Row, rpc, sync } from '../api';
 import { CATS, Cat, PERIODS } from '../compete';
 import { dayKey, offset, useApp } from '../store';
-import { Bar, Card, Chip, Icon, IconName, Select, T, Tap } from '../ui';
+import { Bar, Card, Chip, Icon, IconName, Segments, Select, T, Tap } from '../ui';
 import { BADGE_COLORS, BADGE_ICONS, BadgePicker, LevelBadge, Tip, useMeaning, useTip } from '../badges';
 import { useField } from './Worship';
 import { from, useAction } from './Groups';
@@ -209,7 +209,7 @@ export default function GroupRoom() {
             <Tap label={t('refresh')} onPress={load} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={busy ? 'progress-clock' : 'refresh'} color="#fff" /></Tap>
           </View>
           {/* The chat needs the room, so the target is left out there. */}
-          {page === 'chat' ? null : goal ? (
+          {page === 'chat' || (page === 'goal' && plan !== 'goal') ? null : goal ? (
             <Tap label={t('goalTab')} onPress={() => { setPlan('goal'); setPage('goal'); }} style={{ gap: 8 }}>
               <View>
                 <T size={12} w="bold" color="#E9CD85">{t('goalSentence')}</T>
@@ -301,9 +301,7 @@ export default function GroupRoom() {
         </>}
 
         {page === 'goal' && (
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(['goal', 'khatm', 'poll'] as const).map(x => <Chip key={x} grow on={plan === x} label={t(x === 'goal' ? 'goalTab' : x === 'khatm' ? 'khatmTab' : 'pollTab')} onPress={() => setPlan(x)} />)}
-          </View>
+          <Segments value={plan} onChange={setPlan} options={(['goal', 'khatm', 'poll'] as const).map(x => ({ id: x, name: t(x === 'goal' ? 'goalTab' : x === 'khatm' ? 'khatmTab' : 'pollTab') }))} />
         )}
         {page === 'goal' && plan === 'khatm' && <GroupKhatm group={g.id} staff={staff} admin={admin} />}
         {page === 'goal' && plan === 'poll' && <GroupPolls group={g.id} staff={staff} />}

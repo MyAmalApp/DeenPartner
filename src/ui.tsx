@@ -91,3 +91,16 @@ export function Select<K extends string>({ label, value, options, onChange, sear
     </View>
   );
 }
+// Choices side by side in one slim row.
+export function Segments<K extends string | number>({ value, options, onChange }: { value: K; options: { id: K; name: string }[]; onChange: (id: K) => void }) {
+  const { c } = useApp();
+  return (
+    <View style={{ flexDirection: 'row', padding: 3, gap: 3, borderRadius: 12, backgroundColor: c.soft }}>
+      {options.map(x => (
+        <Tap key={x.id} label={x.name} accessibilityState={{ selected: x.id === value }} onPress={() => onChange(x.id)} style={{ flex: 1, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: x.id === value ? c.green : 'transparent' }}>
+          <T size={12} w="bold" color={x.id === value ? c.onGreen : c.green}>{x.name}</T>
+        </Tap>
+      ))}
+    </View>
+  );
+}
