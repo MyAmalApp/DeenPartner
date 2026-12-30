@@ -36,14 +36,14 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'rename_group') Object.assign(group ?? {}, { name: String(a.p_name).trim().slice(0, 40) });
   else if (fn === 'khatm_state') { const k = ((s as any).khatm ??= {})[a.p_group] ??= { active: false, finished: 0, parts: [] }; out = k; }
   else if (fn === 'start_khatm') Object.assign(((s as any).khatm ??= {})[a.p_group] ??= { finished: 0 }, { active: true, parts: [] });
-  else if (/^(cancel_khatm|take_para|drop_para|finish_para)$/.test(fn)) {
+  else if (/^(cancel_khatm|take_para|drop_para|set_para)$/.test(fn)) {
     const k = (s as any).khatm?.[a.p_group];
     if (!k?.active) throw new Error('No khatm is running');
     const at = k.parts.findIndex((x: any) => x.para === a.p_para);
     if (fn === 'cancel_khatm') Object.assign(k, { active: false, parts: [] });
-    else if (fn === 'take_para') { if (at >= 0) throw new Error('Someone already took that para'); if (k.parts.filter((x: any) => !x.done).length >= 5) throw new Error('Finish one of your paras first'); k.parts.push({ para: a.p_para, name: s.name, mine: true, done: false }); }
+    else if (fn === 'take_para') { if (at >= 0) throw new Error('Someone already took that para'); if (k.parts.filter((x: any) => !x.done).length >= 5) throw new Error('Finish one of your paras first'); k.parts.push({ para: a.p_para, name: s.name, mine: true, done: false, pct: 0 }); }
     else if (fn === 'drop_para') { if (at >= 0 && !k.parts[at].done) k.parts.splice(at, 1); }
-    else { if (at < 0) throw new Error('That para is not yours'); k.parts[at].done = a.p_done; if (k.parts.filter((x: any) => x.done).length === 30) Object.assign(k, { active: false, finished: k.finished + 1, parts: [] }); }
+    else { if (at < 0) throw new Error('That para is not yours'); Object.assign(k.parts[at], { pct: a.p_pct, done: a.p_pct === 100 }); if (k.parts.filter((x: any) => x.done).length === 30) Object.assign(k, { active: false, finished: k.finished + 1, parts: [] }); }
   } else if (fn === 'create_poll') {
     const options = (a.p_options as string[]).map(x => x.trim()).filter(Boolean);
     if (String(a.p_question).trim().length < 3) throw new Error('Write a question');

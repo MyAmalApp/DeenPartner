@@ -5,7 +5,7 @@ import { useApp } from '../store';
 import { Bar, Card, Chip, Icon, T, Tap } from '../ui';
 import { useField } from './Worship';
 
-type Part = { para: number; name: string; mine: boolean; done: boolean };
+type Part = { para: number; name: string; mine: boolean; done: boolean; pct: number };
 type Khatm = { active: boolean; finished: number; parts: Part[] };
 type Poll = { id: number; question: string; options: string[]; votes: number[]; mine: number | null; open: boolean };
 
@@ -36,6 +36,8 @@ export function GroupKhatm({ group, staff, admin }: { group: string; staff: bool
   const parts = data?.parts ?? [];
   const at = (n: number) => parts.find(x => x.para === n);
   const done = parts.filter(x => x.done).length;
+  // The whole khatm, counting half-read paras as well.
+  const whole = Math.floor(parts.reduce((a, x) => a + x.pct, 0) / 30);
   const mine = parts.filter(x => x.mine && !x.done);
   const one = at(chosen);
   return (
@@ -49,8 +51,8 @@ export function GroupKhatm({ group, staff, admin }: { group: string; staff: bool
         {staff && <Chip on label={t('khatmStart')} onPress={() => { setChosen(0); act('start_khatm', { p_group: group }); }} />}
       </>}
       {data?.active && <>
-        <Bar value={done} max={30} />
-        <T size={12} color={c.muted}>{done}/30 {t('khatmRead')} · {30 - parts.length} {t('khatmFree')}</T>
+        <Bar value={whole} max={100} />
+        <T size={12} color={c.muted}>{whole}% · {done}/30 {t('khatmRead')} · {30 - parts.length} {t('khatmFree')}</T>
         {!!mine.length && <T size={13} w="bold" color={c.goldText}>{t('khatmMine')}: {mine.map(x => x.para).join(', ')}</T>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {Array.from({ length: 30 }, (_, i) => i + 1).map(n => {
@@ -59,9 +61,10 @@ export function GroupKhatm({ group, staff, admin }: { group: string; staff: bool
             const ink = p?.done ? c.onGreen : p ? c.goldText : c.text;
             return (
               <Tap key={n} label={`${t('paraWord')} ${n}`} accessibilityState={{ selected: chosen === n }} onPress={() => setChosen(chosen === n ? 0 : n)}
-                style={{ flexBasis: '14%', flexGrow: 1, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: bg, borderWidth: chosen === n || p?.mine ? 2 : 0, borderColor: chosen === n ? c.text : c.gold }}>
+                style={{ flexBasis: '14%', flexGrow: 1, height: 54, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: bg, borderWidth: chosen === n || p?.mine ? 2 : 0, borderColor: chosen === n ? c.text : c.gold }}>
                 <T size={15} w="black" color={ink}>{n}</T>
-                {!!p && (p.done ? <Icon name="check" size={13} color={ink} /> : <T size={9} w="bold" color={ink} numberOfLines={1}>{p.name.split(' ')[0]}</T>)}
+                {!!p && !p.done && <T size={9} w="bold" color={ink} numberOfLines={1}>{p.name.split(' ')[0]}</T>}
+                {!!p && <T size={9} w="black" color={ink}>{p.pct}%</T>}
               </Tap>
             );
           })}
@@ -69,10 +72,13 @@ export function GroupKhatm({ group, staff, admin }: { group: string; staff: bool
         {!chosen && <T size={12} color={c.muted}>{t('khatmTap')}</T>}
         {!!chosen && (
           <View style={{ padding: 12, borderRadius: 14, backgroundColor: c.soft, gap: 8 }}>
-            <T w="black">{t('paraWord')} {chosen} · {one ? `${one.name} · ${t(one.done ? 'paraDone' : 'paraReading')}` : t('paraOpen')}</T>
+            <T w="black">{t('paraWord')} {chosen} · {one ? `${one.name} · ${one.pct}%` : t('paraOpen')}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {!one && <Chip on label={t('paraTake')} onPress={() => act('take_para', { p_group: group, p_para: chosen })} />}
-              {one?.mine && <Chip on={!one.done} label={t(one.done ? 'paraUndo' : 'paraFinish')} onPress={() => act('finish_para', { p_group: group, p_para: chosen, p_done: !one.done })} />}
+              {one?.mine && <>
+                <T size={12} color={c.muted} style={{ flexBasis: '100%' }}>{t('paraHow')}</T>
+                {[0, 25, 50, 75, 100].map(n => <Chip key={n} grow on={one.pct === n} label={`${n}%`} onPress={() => act('set_para', { p_group: group, p_para: chosen, p_pct: n })} />)}
+              </>}
               {one && !one.done && (one.mine || staff) && <Chip label={t(one.mine ? 'paraDrop' : 'paraFreeUp')} onPress={() => act('drop_para', { p_group: group, p_para: chosen })} />}
             </View>
           </View>

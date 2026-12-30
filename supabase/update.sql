@@ -1336,6 +1336,8 @@ create table if not exists public.khatm_parts (
   para int not null check (para between 1 and 30),
   user_id uuid references public.profiles(id) on delete set null,
   done_at timestamptz, primary key (khatm_id, para));
+-- How much of the para has been read.
+alter table public.khatm_parts add column if not exists pct int not null default 0;
 alter table public.khatms enable row level security;
 alter table public.khatm_parts enable row level security;
 
@@ -1375,11 +1377,13 @@ declare r text; k bigint; begin
   k := open_khatm(p_group);
   delete from khatm_parts where khatm_id = k and para = p_para and done_at is null and (user_id = auth.uid() or r in ('admin','co'));
 end $$;
-create or replace function public.finish_para(p_group uuid, p_para int, p_done boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+drop function if exists public.set_para(uuid, int, int);
+create or replace function public.set_para(p_group uuid, p_para int, p_pct int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare k bigint; n int; begin
   perform need_member(p_group);
   k := open_khatm(p_group);
-  update khatm_parts set done_at = case when p_done then clock_timestamp() end where khatm_id = k and para = p_para and user_id = auth.uid();
+  if p_pct is null or p_pct not between 0 and 100 then raise exception 'Give a percentage from 0 to 100'; end if;
+  update khatm_parts set pct = p_pct, done_at = case when p_pct = 100 then clock_timestamp() end where khatm_id = k and para = p_para and user_id = auth.uid();
   if not found then raise exception 'That para is not yours'; end if;
   if (select count(*) from khatm_parts where khatm_id = k and done_at is not null) = 30 then
     update khatms set finished_at = clock_timestamp() where id = k;
@@ -1393,7 +1397,7 @@ declare k bigint; begin
   select id into k from khatms where group_id = p_group and finished_at is null;
   return jsonb_build_object('active', k is not null,
     'finished', (select count(*) from khatms where group_id = p_group and finished_at is not null),
-    'parts', coalesce((select jsonb_agg(jsonb_build_object('para', x.para, 'name', coalesce(clean_text(p.name), '—'), 'mine', coalesce(x.user_id = auth.uid(), false), 'done', x.done_at is not null) order by x.para)
+    'parts', coalesce((select jsonb_agg(jsonb_build_object('para', x.para, 'name', coalesce(clean_text(p.name), '—'), 'mine', coalesce(x.user_id = auth.uid(), false), 'done', x.done_at is not null, 'pct', case when x.done_at is not null then 100 else x.pct end) order by x.para)
       from khatm_parts x left join profiles p on p.id = x.user_id where x.khatm_id = k), '[]'::jsonb));
 end $$;
 -- Someone who leaves gives their unread paras back.
@@ -1461,7 +1465,7 @@ begin
 end $$;
 
 revoke execute on function public.open_khatm(uuid), public.free_khatm_parts() from public, anon, authenticated;
-revoke execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.finish_para(uuid, int, boolean), public.khatm_state(uuid),
+revoke execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.set_para(uuid, int, int), public.khatm_state(uuid),
   public.create_poll(uuid, text, text[]), public.vote_poll(bigint, int), public.end_poll(bigint, boolean), public.poll_list(uuid) from public, anon;
-grant execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.finish_para(uuid, int, boolean), public.khatm_state(uuid),
+grant execute on function public.start_khatm(uuid), public.cancel_khatm(uuid), public.take_para(uuid, int), public.drop_para(uuid, int), public.set_para(uuid, int, int), public.khatm_state(uuid),
   public.create_poll(uuid, text, text[]), public.vote_poll(bigint, int), public.end_poll(bigint, boolean), public.poll_list(uuid) to authenticated;
