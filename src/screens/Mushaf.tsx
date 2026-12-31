@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { TextInput, View, Text } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
 import { QURAN } from '../quran/source';
 import { MEANINGS } from '../quran/meaning';
@@ -41,7 +41,10 @@ function search(q: string): Spot[] {
 }
 
 // Noorani reading: one card for each ayah, scrolling down. Only a few are drawn at a time.
-function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; from: number; saved: string[]; onBookmark: (spot: Spot) => void; go: (spot: Spot) => void; name: string; num: (n: number) => string }) {
+// The source marks headings with <b> tags: show them as bold, not as tags.
+const bold = (x: string) => x.split(/<\/?b>/).map((part, i) => (i % 2 ? <Text key={i} style={{ fontWeight: 'bold' }}>{part}</Text> : part));
+
+function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: { lang: string; setLang: (id: string) => void; n: number; from: number; saved: string[]; onBookmark: (spot: Spot) => void; go: (spot: Spot) => void; name: string; num: (n: number) => string }) {
   const { c, t } = useApp();
   const field = useField();
   const toTop = useContext(Top);
@@ -52,9 +55,9 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
   const [tafsir, setTafsir] = useState<number | null>(null);
   const [read, setRead] = useState<number[]>([]);
   const [big, setBig] = useState(false);
-  const [lang, setLang] = useState(MEANINGS[0].id);
   const [note, setNote] = useState<number | null>(null);
   const meaning = MEANINGS.find(x => x.id === lang) ?? MEANINGS[0];
+  const words = meaning.surah(n);
   // Scrolling near the bottom brings the next ayahs.
   const end = useContext(End);
   useEffect(() => {
@@ -111,19 +114,24 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
                 {[100, 62].map(w => <View key={w} style={{ width: `${w}%`, height: big ? 14 : 10, borderRadius: 7, backgroundColor: c.line }} />)}
               </View>
             )}
-            <T size={big ? 19 : 15} style={{ lineHeight: big ? 29 : 23 }}>{meaning.text[n - 1][a - 1]}</T>
-            {!!meaning.notes[`${n}:${a}`] && (
+            <T size={big ? 19 : 15} style={{ lineHeight: big ? 29 : 23 }}>{words.text[a - 1]}</T>
+            {!meaning.tafsir && !!words.notes[a] && (
               <View style={{ gap: 6 }}>
                 <Tap label={t('footnotes')} accessibilityState={{ expanded: note === a }} onPress={() => setNote(note === a ? null : a)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 30 }}>
                   <T size={12} w="bold" color={c.green}>{t('footnotes')}</T>
                   <Icon name={note === a ? 'chevron-up' : 'chevron-down'} size={18} />
                 </Tap>
-                {note === a && <T size={big ? 15 : 13} color={c.muted} style={{ lineHeight: big ? 24 : 20 }}>{meaning.notes[`${n}:${a}`]}</T>}
+                {note === a && <T size={big ? 15 : 13} color={c.muted} style={{ lineHeight: big ? 24 : 20 }}>{bold(words.notes[a])}</T>}
               </View>
             )}
             {tafsir === a && (
               <View style={{ padding: 12, borderRadius: 14, backgroundColor: c.soft }}>
-                <T color={c.muted}>{t('tafsirLater')}</T>
+                {!meaning.tafsir ? <T color={c.muted}>{t('tafsirLater')}</T> : words.notes[a] ? (
+                  <>
+                    <T size={12} w="bold" color={c.green}>{t('footnotes')} · {meaning.credit.split(' · ')[0]}</T>
+                    <T size={big ? 17 : 14} style={{ lineHeight: big ? 28 : 23, marginTop: 6 }}>{bold(words.notes[a])}</T>
+                  </>
+                ) : <T color={c.muted}>{t('noNote')}</T>}
               </View>
             )}
             <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: c.line }}>
@@ -206,7 +214,7 @@ export default function Mushaf() {
 
   if (open && saved.version === 'noorani' && open[0] === 's') {
     const [, n, a] = open.split(':');
-    return <AyahList key={open} n={+n} from={a ? +a : 1} saved={saved.marks} go={show} name={surah(+n)} num={num}
+    return <AyahList key={open} lang={saved.meaning ?? 'en'} setLang={meaning => set({ meaning })} n={+n} from={a ? +a : 1} saved={saved.marks} go={show} name={surah(+n)} num={num}
       onBookmark={spot => set({ last: spot, marks: saved.marks.includes(spot) ? saved.marks.filter(x => x !== spot) : [spot, ...saved.marks] })} />;
   }
 
