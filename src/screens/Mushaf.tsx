@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
-import { Top, useApp } from '../store';
+import { End, Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
 import { QuranRecord, useField } from './Worship';
 
@@ -50,6 +50,12 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
   const [tafsir, setTafsir] = useState<number | null>(null);
   const [read, setRead] = useState<number[]>([]);
   const [big, setBig] = useState(false);
+  // Scrolling near the bottom brings the next ayahs.
+  const end = useContext(End);
+  useEffect(() => {
+    end.current = () => setCount(k => Math.min(k + 10, max - start + 1));
+    return () => { end.current = null; };
+  }, [end, max, start]);
   const jump = (a: number) => { setStart(Math.min(max, Math.max(1, a))); setCount(10); setTafsir(null); toTop(); };
   const typed = +latin(ask).replace(/\D/g, '');
   const submit = () => { if (typed) jump(typed); setAsk(''); };
@@ -106,7 +112,6 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
           </Card>
         );
       })}
-      {start + count <= max && <Chip label={t('showMore')} onPress={() => setCount(count + 10)} />}
     </View>
   );
 }

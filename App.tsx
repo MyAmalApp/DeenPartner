@@ -23,7 +23,7 @@ import { Deeds, Profile } from './src/screens/Other';
 import Mushaf from './src/screens/Mushaf';
 import { useLockCounts } from './src/lockCounter';
 import { Badge, useInbox } from './src/inbox';
-import { AppContext, Top, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship } from './src/store';
+import { AppContext, End, Top, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship } from './src/store';
 import { darkColors, light } from './src/theme';
 import { Icon, IconName, T, Tap } from './src/ui';
 
@@ -38,6 +38,7 @@ function Shell({ tab }: { tab: Tab }) {
   const inset = useSafeAreaInsets();
   const Screen = SCREENS[tab], home = tab === 'home';
   const scroller = useRef<ScrollViewInstance>(null);
+  const nearEnd = useRef<null | (() => void)>(null);
   // An open group is its own space, with its own header and tabs.
   if (group && tab === 'community') return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -47,11 +48,13 @@ function Shell({ tab }: { tab: Tab }) {
   );
   return (
     <Top.Provider value={() => scroller.current?.scrollTo({ y: 0, animated: false })}>
+    <End.Provider value={nearEnd}>
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={home || c.dark ? 'light' : 'dark'} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         {tab === 'board' ? <Screen /> : <View style={{ flex: 1, paddingTop: home ? 0 : inset.top }}>
-        <ScrollView ref={scroller} key={tab} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+        <ScrollView ref={scroller} key={tab} scrollEventThrottle={100}
+          onScroll={({ nativeEvent: e }) => { if (e.contentOffset.y + e.layoutMeasurement.height > e.contentSize.height - 700) nearEnd.current?.(); }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
           contentContainerStyle={[{ width: '100%', maxWidth: 600, alignSelf: 'center', paddingBottom: 24 }, !home && { padding: 16 }]}>
           {!home && (
             <Tap label={t('back')} onPress={back} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, paddingRight: 14, marginBottom: 6 }}>
@@ -77,6 +80,7 @@ function Shell({ tab }: { tab: Tab }) {
         })}
       </View>
     </View>
+    </End.Provider>
     </Top.Provider>
   );
 }
