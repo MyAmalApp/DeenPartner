@@ -59,5 +59,7 @@ export function useStore() {
 }
 
 type Ctx = Omit<ReturnType<typeof useStore>, 'data'> & { data: Data; day: Day; t: (k: Key) => string; c: Colors; go: (tab: Tab, w?: Worship) => void; section: Worship; group: Group | null; openGroup: (g: Group | null) => void; back: () => void; onBack: { current: null | (() => boolean) }; inbox: ReturnType<typeof useInbox>; me: Who; refreshMe: () => Promise<void>; authError: string };
+// Scrolls the open screen back to its start.
+export const Top = createContext<() => void>(() => {});
 export const AppContext = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppContext);

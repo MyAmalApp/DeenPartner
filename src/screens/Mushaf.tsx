@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
-import { useApp } from '../store';
+import { Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
 import { QuranRecord, useField } from './Worship';
 
@@ -38,8 +38,82 @@ function search(q: string): Spot[] {
   return SURAHS.map((n, i) => (plain(n).includes(want) || plain(BN[i]).includes(want)) && (!ayah || (+ayah >= 1 && +ayah <= AYAHS[i])) ? `s:${i + 1}${ayah ? `:${+ayah}` : ''}` : '').filter(Boolean).slice(0, 20);
 }
 
+// Noorani reading: one card for each ayah, scrolling down. Only a few are drawn at a time.
+function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; from: number; saved: string[]; onBookmark: (spot: Spot) => void; go: (spot: Spot) => void; name: string; num: (n: number) => string }) {
+  const { c, t } = useApp();
+  const field = useField();
+  const toTop = useContext(Top);
+  const max = AYAHS[n - 1];
+  const [start, setStart] = useState(from);
+  const [count, setCount] = useState(10);
+  const [ask, setAsk] = useState('');
+  const [tafsir, setTafsir] = useState<number | null>(null);
+  const [read, setRead] = useState<number[]>([]);
+  const [big, setBig] = useState(false);
+  const jump = (a: number) => { setStart(Math.min(max, Math.max(1, a))); setCount(10); setTafsir(null); toTop(); };
+  const typed = +latin(ask).replace(/\D/g, '');
+  const submit = () => { if (typed) jump(typed); setAsk(''); };
+  const Act = ({ icon, label, onPress, off, on }: { icon: IconName; label: string; onPress?: () => void; off?: boolean; on?: boolean }) => (
+    <Tap label={label} disabled={off} accessibilityState={{ disabled: off, selected: on }} onPress={onPress} style={{ flex: 1, alignItems: 'center', gap: 2, paddingVertical: 8, opacity: off ? 0.35 : 1 }}>
+      <Icon name={icon} size={22} color={on ? c.gold : c.green} />
+      <T size={10} w="bold" color={c.muted}>{label}</T>
+    </Tap>
+  );
+  const shown = Array.from({ length: Math.min(count, max - start + 1) }, (_, i) => start + i);
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Tap label={t('prevSurah')} disabled={n <= 1} onPress={() => go(`s:${n - 1}`)} style={{ width: 34, height: 42, justifyContent: 'center', opacity: n <= 1 ? 0.3 : 1 }}><Icon name="chevron-left" size={28} /></Tap>
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <T size={20} w="black" numberOfLines={1}>{name}</T>
+          <T size={12} color={c.muted}>{num(max)} {t('uAyahs')}</T>
+        </View>
+        <Tap label={t('textSize')} accessibilityState={{ selected: big }} onPress={() => setBig(!big)} style={{ width: 34, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={big ? 'magnify-minus-outline' : 'magnify-plus-outline'} /></Tap>
+        <Tap label={t('nextSurah')} disabled={n >= 114} onPress={() => go(`s:${n + 1}`)} style={{ width: 34, height: 42, alignItems: 'flex-end', justifyContent: 'center', opacity: n >= 114 ? 0.3 : 1 }}><Icon name="chevron-right" size={28} /></Tap>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <View style={{ flex: 1 }}><TextInput {...field} accessibilityLabel={t('goAyah')} value={ask} onChangeText={setAsk} onSubmitEditing={submit} keyboardType="number-pad" placeholder={`${t('goAyah')} (1-${max})`} /></View>
+        <Chip label={t('goWord')} on onPress={submit} />
+      </View>
+      {start > 1 && <Chip label={t('earlier')} onPress={() => jump(start - 10)} />}
+      {shown.map(a => {
+        const spot = `s:${n}:${a}`, marked = saved.includes(spot), done = read.includes(a);
+        return (
+          <Card key={a} style={{ gap: 10, paddingBottom: 6, borderColor: a === from && from > 1 ? c.gold : c.line }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T w="black" color={c.gold}>{num(n)}:{num(a)}</T>
+              {done && <Icon name="check-circle" size={20} />}
+            </View>
+            {/* Empty lines where the ayah and its meaning will be. */}
+            <View accessibilityLabel={t('quranLater')} style={{ alignItems: 'flex-end', gap: big ? 26 : 18, paddingVertical: big ? 16 : 10 }}>
+              {[100, 62].map(w => <View key={w} style={{ width: `${w}%`, height: big ? 14 : 10, borderRadius: 7, backgroundColor: c.line }} />)}
+            </View>
+            <View style={{ gap: 6 }}>
+              <View style={{ width: '88%', height: 7, borderRadius: 4, backgroundColor: c.soft }} />
+              <View style={{ width: '54%', height: 7, borderRadius: 4, backgroundColor: c.soft }} />
+            </View>
+            {tafsir === a && (
+              <View style={{ padding: 12, borderRadius: 14, backgroundColor: c.soft }}>
+                <T color={c.muted}>{t('tafsirLater')}</T>
+              </View>
+            )}
+            <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: c.line }}>
+              <Act icon="play-circle-outline" label={t('playShort')} off />
+              <Act icon="book-open-outline" label={t('tafsirWord')} on={tafsir === a} onPress={() => setTafsir(tafsir === a ? null : a)} />
+              <Act icon={marked ? 'bookmark' : 'bookmark-outline'} label={t('saveName')} on={marked} onPress={() => onBookmark(spot)} />
+              <Act icon={done ? 'check-circle' : 'check-circle-outline'} label={t('readWord')} on={done} onPress={() => setRead(done ? read.filter(x => x !== a) : [...read, a])} />
+            </View>
+          </Card>
+        );
+      })}
+      {start + count <= max && <Chip label={t('showMore')} onPress={() => setCount(count + 10)} />}
+    </View>
+  );
+}
+
 export default function Mushaf() {
   const { c, t, data, update, onBack, section } = useApp();
+  const toTop = useContext(Top);
   const field = useField();
   const saved = data.mushaf ?? { version: 'hifz' as Version, marks: [] as Spot[] };
   const set = (x: Partial<typeof saved>) => update(d => ({ ...d, mushaf: { ...saved, ...x } }));
@@ -69,7 +143,7 @@ export default function Mushaf() {
     if (kind === 'g') return `${t('page')} ${num(+n)}`;
     return `${surah(+n)}${a ? ` · ${t('ayah')} ${num(+a)}` : ''}`;
   };
-  const show = (spot: Spot) => { setFind(''); setOpen(spot); set({ last: spot }); };
+  const show = (spot: Spot) => { setFind(''); setOpen(spot); set({ last: spot }); toTop(); };
 
   const passed = saved.lessons ?? [];
   if (lesson !== null) {
@@ -100,6 +174,12 @@ export default function Mushaf() {
         <Chip label={`${done ? '✓ ' : ''}${t('lessonDone')}`} on={done} onPress={() => set({ lessons: done ? passed.filter(x => x !== lesson) : [...passed, lesson] })} />
       </View>
     );
+  }
+
+  if (open && saved.version === 'noorani' && open[0] === 's') {
+    const [, n, a] = open.split(':');
+    return <AyahList key={open} n={+n} from={a ? +a : 1} saved={saved.marks} go={show} name={surah(+n)} num={num}
+      onBookmark={spot => set({ last: spot, marks: saved.marks.includes(spot) ? saved.marks.filter(x => x !== spot) : [spot, ...saved.marks] })} />;
   }
 
   if (open) {
