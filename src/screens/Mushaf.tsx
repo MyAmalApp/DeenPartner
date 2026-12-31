@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
+import { QURAN } from '../quran/source';
 import { End, Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
 import { QuranRecord, useField } from './Worship';
@@ -81,6 +82,10 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
         <View style={{ flex: 1 }}><TextInput {...field} accessibilityLabel={t('goAyah')} value={ask} onChangeText={setAsk} onSubmitEditing={submit} keyboardType="number-pad" placeholder={`${t('goAyah')} (1-${max})`} /></View>
         <Chip label={t('goWord')} on onPress={submit} />
       </View>
+      {/* Every surah but the first and the ninth opens with the basmala: the words of 1:1 without its end mark. */}
+      {!!QURAN && start === 1 && n !== 1 && n !== 9 && (
+        <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{QURAN[0][0].slice(0, QURAN[0][0].lastIndexOf(' '))}</T>
+      )}
       {start > 1 && <Chip label={t('earlier')} onPress={() => jump(start - 10)} />}
       {shown.map(a => {
         const spot = `s:${n}:${a}`, marked = saved.includes(spot), done = read.includes(a);
@@ -91,9 +96,13 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
               {done && <Icon name="check-circle" size={20} />}
             </View>
             {/* Empty lines where the ayah and its meaning will be. */}
-            <View accessibilityLabel={t('quranLater')} style={{ alignItems: 'flex-end', gap: big ? 26 : 18, paddingVertical: big ? 16 : 10 }}>
-              {[100, 62].map(w => <View key={w} style={{ width: `${w}%`, height: big ? 14 : 10, borderRadius: 7, backgroundColor: c.line }} />)}
-            </View>
+            {QURAN ? (
+              <T style={{ fontFamily: 'Quran', fontSize: big ? 36 : 28, lineHeight: big ? 76 : 60, textAlign: 'right', writingDirection: 'rtl' }}>{QURAN[n - 1][a - 1]}</T>
+            ) : (
+              <View accessibilityLabel={t('quranLater')} style={{ alignItems: 'flex-end', gap: big ? 26 : 18, paddingVertical: big ? 16 : 10 }}>
+                {[100, 62].map(w => <View key={w} style={{ width: `${w}%`, height: big ? 14 : 10, borderRadius: 7, backgroundColor: c.line }} />)}
+              </View>
+            )}
             <View style={{ gap: 6 }}>
               <View style={{ width: '88%', height: 7, borderRadius: 4, backgroundColor: c.soft }} />
               <View style={{ width: '54%', height: 7, borderRadius: 4, backgroundColor: c.soft }} />

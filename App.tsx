@@ -8,6 +8,7 @@ import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
 import { Amiri_400Regular } from '@expo-google-fonts/amiri/400Regular';
 import { Group, joinRanking, sync } from './src/api';
+import { QURAN_FONT } from './src/quran/source';
 import { account, dropDeadSession, returned, taken, who, Who } from './src/auth';
 import { restore } from './src/restore';
 import Welcome from './src/screens/Welcome';
@@ -90,7 +91,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [group, openGroup] = useState<Group | null>(null);
   const [section, setSection] = useState<Worship>('istighfar');
-  const [fontsReady, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold, Amiri_400Regular });
+  const [fontsReady, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold, Amiri_400Regular, ...(QURAN_FONT ? { Quran: QURAN_FONT } : {}) });
   const { data, today } = store;
   const [me, setMe] = useState<Who>({ signedIn: false, google: false, email: '' });
   const [ready, setReady] = useState(false);
