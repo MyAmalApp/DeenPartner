@@ -268,8 +268,9 @@ export default function Mushaf() {
         {saved.version === 'noorani' && <T size={12} color={c.muted} style={{ textAlign: 'center' }}>{t('tajweedLater')}</T>}
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
           <Tool icon="chevron-left" label={t('prevOne')} off={at <= 1} onPress={() => step(-1)} />
-          {!sheet && <Tool icon="repeat" label={t('repeatWord')} off />}
+          {sheet ? sound.loopAyah : <Tool icon="repeat" label={t('repeatWord')} off />}
           <Tool icon={sound.now ? 'stop-circle' : 'play-circle'} label={sound.now ? t('stopWord') : t('playWord')} off={!sheet} on={!!sound.now} onPress={() => (sound.now ? sound.stop() : sound.play(HIFZ!.ayahs[sheet - 1]))} />
+          {!!sheet && sound.loopPage}
           <Tool icon="check-circle-outline" label={t('readWord')} off />
           <Tool icon="chevron-right" label={t('nextOne')} off={at >= max} onPress={() => step(1)} />
         </View>
