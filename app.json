@@ -22,7 +22,21 @@
       "expo-status-bar",
       "expo-font",
       "expo-web-browser",
-      ["expo-image-picker", { "cameraPermission": false, "microphonePermission": false }]
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ],
     "icon": "./assets/icon.png"
   }

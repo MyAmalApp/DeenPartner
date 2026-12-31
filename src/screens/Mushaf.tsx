@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { TextInput, View, Text } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
 import { HIFZ, QURAN } from '../quran/source';
+import { useRecitation } from '../audio';
 import HifzPage, { PARA_PAGE, surahPage } from './HifzPage';
 import { MEANINGS } from '../quran/meaning';
 import { End, Top, useApp } from '../store';
@@ -61,6 +62,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
   const words = meaning.surah(n);
   // Scrolling near the bottom brings the next ayahs.
   const end = useContext(End);
+  const sound = useRecitation();
   useEffect(() => {
     end.current = () => setCount(k => Math.min(k + 10, max - start + 1));
     return () => { end.current = null; };
@@ -98,9 +100,11 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
       {!!QURAN && start === 1 && n !== 1 && n !== 9 && (
         <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{QURAN[0][0].slice(0, QURAN[0][0].lastIndexOf(' '))}</T>
       )}
+      {sound.bar(false)}
       {start > 1 && <Chip label={t('earlier')} onPress={() => jump(start - 10)} />}
       {shown.map(a => {
         const spot = `s:${n}:${a}`, marked = saved.includes(spot), done = read.includes(a);
+        const playing = sound.now?.ayah[0] === n && sound.now.ayah[1] === a;
         return (
           <Card key={a} style={{ gap: 10, paddingBottom: 6, borderColor: a === from && from > 1 ? c.gold : c.line }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -136,7 +140,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
               </View>
             )}
             <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: c.line }}>
-              <Act icon="play-circle-outline" label={t('playShort')} off />
+              <Act icon={playing ? 'stop-circle-outline' : 'play-circle-outline'} label={playing ? t('stopWord') : t('playShort')} on={playing} onPress={() => (playing ? sound.stop() : sound.play([[n, a]]))} />
               <Act icon="book-open-outline" label={t('tafsirWord')} on={tafsir === a} onPress={() => setTafsir(tafsir === a ? null : a)} />
               <Act icon={marked ? 'bookmark' : 'bookmark-outline'} label={t('saveName')} on={marked} onPress={() => onBookmark(spot)} />
               <Act icon={done ? 'check-circle' : 'check-circle-outline'} label={t('readWord')} on={done} onPress={() => setRead(done ? read.filter(x => x !== a) : [...read, a])} />
@@ -158,6 +162,9 @@ export default function Mushaf() {
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<Spot | null>(null);
   const [night, setNight] = useState(false);
+  const sound = useRecitation();
+  // Turning the page or closing it ends the recitation.
+  useEffect(() => () => sound.stop(), [open]);
   const [big, setBig] = useState(false);
   const [record, setRecord] = useState(section === 'quran');
   useEffect(() => setRecord(section === 'quran'), [section]);
@@ -257,11 +264,12 @@ export default function Mushaf() {
             </>}
           </View>
         </View>
+        {!!sheet && sound.bar(true)}
         {saved.version === 'noorani' && <T size={12} color={c.muted} style={{ textAlign: 'center' }}>{t('tajweedLater')}</T>}
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
           <Tool icon="chevron-left" label={t('prevOne')} off={at <= 1} onPress={() => step(-1)} />
-          <Tool icon="repeat" label={t('repeatWord')} off />
-          <Tool icon="play-circle" label={t('playWord')} off />
+          {!sheet && <Tool icon="repeat" label={t('repeatWord')} off />}
+          <Tool icon={sound.now ? 'stop-circle' : 'play-circle'} label={sound.now ? t('stopWord') : t('playWord')} off={!sheet} on={!!sound.now} onPress={() => (sound.now ? sound.stop() : sound.play(HIFZ!.ayahs[sheet - 1]))} />
           <Tool icon="check-circle-outline" label={t('readWord')} off />
           <Tool icon="chevron-right" label={t('nextOne')} off={at >= max} onPress={() => step(1)} />
         </View>

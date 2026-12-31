@@ -4,4 +4,4 @@
 export type Line = ['s', number, number] | ['b', number, ''] | ['a', number, string[]]; // [kind, centred, value]
 export const QURAN: string[][] | null = null; // [surah][ayah]
 export const QURAN_FONT: number | null = null;
-export const HIFZ: { pages: Line[][]; wide: number[] } | null = null; // wide: longest line of each page, in em
+export const HIFZ: { pages: Line[][]; wide: number[]; ayahs: [number, number][][] } | null = null; // wide: longest line of each page, in em
