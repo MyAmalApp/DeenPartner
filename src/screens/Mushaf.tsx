@@ -1,7 +1,8 @@
 import { useContext, useEffect, useState } from 'react';
 import { TextInput, View, Text } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
-import { QURAN } from '../quran/source';
+import { HIFZ, QURAN } from '../quran/source';
+import HifzPage, { PARA_PAGE, surahPage } from './HifzPage';
 import { MEANINGS } from '../quran/meaning';
 import { End, Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
@@ -220,8 +221,11 @@ export default function Mushaf() {
 
   if (open) {
     const [kind, n] = open.split(':');
-    const max = kind === 's' ? 114 : kind === 'p' ? 30 : 610;
-    const step = (by: number) => show(`${kind}:${+n + by}`);
+    // With the printed pages in the build, a surah or para opens on its page and the arrows turn pages.
+    const sheet = HIFZ && saved.version === 'hifz' ? (kind === 'g' ? +n : kind === 'p' ? PARA_PAGE[+n - 1] : surahPage(+n)) : 0;
+    const at = sheet || +n;
+    const max = sheet ? 610 : kind === 's' ? 114 : kind === 'p' ? 30 : 610;
+    const step = (by: number) => show(sheet ? `g:${at + by}` : `${kind}:${at + by}`);
     const marked = saved.marks.includes(open);
     const paper = night ? '#10201A' : '#FFFBEF', ink = night ? '#3E5B4E' : '#E4D9B8';
     const Tool = ({ icon, label, onPress, off, on }: { icon: IconName; label: string; onPress?: () => void; off?: boolean; on?: boolean }) => (
@@ -234,30 +238,32 @@ export default function Mushaf() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <View style={{ flex: 1 }}>
             <T size={20} w="black" numberOfLines={1}>{title(open)}</T>
-            <T size={12} color={c.muted}>{t(saved.version === 'hifz' ? 'mushafHifz' : 'mushafNoorani')}</T>
+            <T size={12} color={c.muted}>{t(saved.version === 'hifz' ? 'mushafHifz' : 'mushafNoorani')}{sheet ? ` · ${t('page')} ${num(sheet)} · ${t('paraWord')} ${num(PARA_PAGE.filter(x => x <= sheet).length)}` : ''}</T>
           </View>
           <Tap label={t('textSize')} accessibilityState={{ selected: big }} onPress={() => setBig(!big)} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={big ? 'magnify-minus-outline' : 'magnify-plus-outline'} /></Tap>
           <Tap label={t('nightRead')} accessibilityState={{ selected: night }} onPress={() => setNight(!night)} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={night ? 'white-balance-sunny' : 'weather-night'} /></Tap>
           <Tap label={t('bookmark')} accessibilityState={{ selected: marked }} onPress={() => set({ last: open, marks: marked ? saved.marks.filter(x => x !== open) : [open, ...saved.marks] })} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={marked ? 'bookmark' : 'bookmark-outline'} color={marked ? c.gold : c.green} /></Tap>
         </View>
-        {/* The page itself: empty lines until the Quran is added. */}
+        {/* The page itself: empty lines where a build carries no pages. */}
         <View style={{ backgroundColor: paper, borderRadius: 8, borderWidth: 2, borderColor: '#B89B4F', padding: 5 }}>
-          <View style={{ borderWidth: 1, borderColor: '#B89B4F', borderRadius: 4, paddingHorizontal: 16, paddingVertical: 10 }}>
+          <View style={{ borderWidth: 1, borderColor: '#B89B4F', borderRadius: 4, paddingHorizontal: sheet ? 6 : 16, paddingVertical: 10 }}>
+            {sheet ? <HifzPage n={sheet} ink={night ? '#E8E2CF' : '#14241D'} rule={ink} big={big} surah={surah} /> : <>
             {Array.from({ length: LINES[saved.version] }, (_, i) => (
               <View key={i} style={{ height: (saved.version === 'hifz' ? 28 : 46) * (big ? 1.3 : 1), justifyContent: 'center', borderBottomWidth: 1, borderColor: ink }} />
             ))}
             <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
               <View style={{ backgroundColor: paper, paddingHorizontal: 14, paddingVertical: 8 }}><T w="bold" color={night ? '#B9D5C8' : '#8A6D2F'}>{t('quranLater')}</T></View>
             </View>
+            </>}
           </View>
         </View>
         {saved.version === 'noorani' && <T size={12} color={c.muted} style={{ textAlign: 'center' }}>{t('tajweedLater')}</T>}
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
-          <Tool icon="chevron-left" label={t('prevOne')} off={+n <= 1} onPress={() => step(-1)} />
+          <Tool icon="chevron-left" label={t('prevOne')} off={at <= 1} onPress={() => step(-1)} />
           <Tool icon="repeat" label={t('repeatWord')} off />
           <Tool icon="play-circle" label={t('playWord')} off />
           <Tool icon="check-circle-outline" label={t('readWord')} off />
-          <Tool icon="chevron-right" label={t('nextOne')} off={+n >= max} onPress={() => step(1)} />
+          <Tool icon="chevron-right" label={t('nextOne')} off={at >= max} onPress={() => step(1)} />
         </View>
       </View>
     );
