@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
 import { QURAN } from '../quran/source';
+import { MEANINGS } from '../quran/meaning';
 import { End, Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
 import { QuranRecord, useField } from './Worship';
@@ -51,13 +52,16 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
   const [tafsir, setTafsir] = useState<number | null>(null);
   const [read, setRead] = useState<number[]>([]);
   const [big, setBig] = useState(false);
+  const [lang, setLang] = useState(MEANINGS[0].id);
+  const [note, setNote] = useState<number | null>(null);
+  const meaning = MEANINGS.find(x => x.id === lang) ?? MEANINGS[0];
   // Scrolling near the bottom brings the next ayahs.
   const end = useContext(End);
   useEffect(() => {
     end.current = () => setCount(k => Math.min(k + 10, max - start + 1));
     return () => { end.current = null; };
   }, [end, max, start]);
-  const jump = (a: number) => { setStart(Math.min(max, Math.max(1, a))); setCount(10); setTafsir(null); toTop(); };
+  const jump = (a: number) => { setStart(Math.min(max, Math.max(1, a))); setCount(10); setTafsir(null); setNote(null); toTop(); };
   const typed = +latin(ask).replace(/\D/g, '');
   const submit = () => { if (typed) jump(typed); setAsk(''); };
   const Act = ({ icon, label, onPress, off, on }: { icon: IconName; label: string; onPress?: () => void; off?: boolean; on?: boolean }) => (
@@ -82,6 +86,10 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
         <View style={{ flex: 1 }}><TextInput {...field} accessibilityLabel={t('goAyah')} value={ask} onChangeText={setAsk} onSubmitEditing={submit} keyboardType="number-pad" placeholder={`${t('goAyah')} (1-${max})`} /></View>
         <Chip label={t('goWord')} on onPress={submit} />
       </View>
+      {MEANINGS.length > 1 && (
+        <Segments value={lang} options={MEANINGS.map(x => ({ id: x.id, name: x.name }))} onChange={setLang} />
+      )}
+      <T size={11} color={c.muted} style={{ textAlign: 'center' }}>{meaning.credit}</T>
       {/* Every surah but the first and the ninth opens with the basmala: the words of 1:1 without its end mark. */}
       {!!QURAN && start === 1 && n !== 1 && n !== 9 && (
         <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{QURAN[0][0].slice(0, QURAN[0][0].lastIndexOf(' '))}</T>
@@ -95,7 +103,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
               <T w="black" color={c.gold}>{num(n)}:{num(a)}</T>
               {done && <Icon name="check-circle" size={20} />}
             </View>
-            {/* Empty lines where the ayah and its meaning will be. */}
+            {/* Empty lines where a build carries no Arabic text. */}
             {QURAN ? (
               <T style={{ fontFamily: 'Quran', fontSize: big ? 36 : 28, lineHeight: big ? 76 : 60, textAlign: 'right', writingDirection: 'rtl' }}>{QURAN[n - 1][a - 1]}</T>
             ) : (
@@ -103,10 +111,16 @@ function AyahList({ n, from, saved, onBookmark, go, name, num }: { n: number; fr
                 {[100, 62].map(w => <View key={w} style={{ width: `${w}%`, height: big ? 14 : 10, borderRadius: 7, backgroundColor: c.line }} />)}
               </View>
             )}
-            <View style={{ gap: 6 }}>
-              <View style={{ width: '88%', height: 7, borderRadius: 4, backgroundColor: c.soft }} />
-              <View style={{ width: '54%', height: 7, borderRadius: 4, backgroundColor: c.soft }} />
-            </View>
+            <T size={big ? 19 : 15} style={{ lineHeight: big ? 29 : 23 }}>{meaning.text[n - 1][a - 1]}</T>
+            {!!meaning.notes[`${n}:${a}`] && (
+              <View style={{ gap: 6 }}>
+                <Tap label={t('footnotes')} accessibilityState={{ expanded: note === a }} onPress={() => setNote(note === a ? null : a)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 30 }}>
+                  <T size={12} w="bold" color={c.green}>{t('footnotes')}</T>
+                  <Icon name={note === a ? 'chevron-up' : 'chevron-down'} size={18} />
+                </Tap>
+                {note === a && <T size={big ? 15 : 13} color={c.muted} style={{ lineHeight: big ? 24 : 20 }}>{meaning.notes[`${n}:${a}`]}</T>}
+              </View>
+            )}
             {tafsir === a && (
               <View style={{ padding: 12, borderRadius: 14, backgroundColor: c.soft }}>
                 <T color={c.muted}>{t('tafsirLater')}</T>
