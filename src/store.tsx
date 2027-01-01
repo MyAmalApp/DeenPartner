@@ -62,6 +62,8 @@ type Ctx = Omit<ReturnType<typeof useStore>, 'data'> & { data: Data; day: Day; t
 // Scrolls the open screen back to its start.
 export const Top = createContext<() => void>(() => {});
 // A long list sets this to be told when the reader nears the bottom of the screen.
+// Brings a view near the top of the screen, for following a recitation.
+export const Follow = createContext<(view: unknown) => void>(() => {});
 export const End = createContext<{ current: null | (() => void) }>({ current: null });
 export const AppContext = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppContext);

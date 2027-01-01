@@ -1,11 +1,11 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState, useRef } from 'react';
 import { TextInput, View, Text } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
 import { HIFZ, QURAN } from '../quran/source';
 import { useRecitation } from '../audio';
 import HifzPage, { PARA_PAGE, surahPage } from './HifzPage';
 import { MEANINGS } from '../quran/meaning';
-import { End, Top, useApp } from '../store';
+import { End, Follow, Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
 import { QuranRecord, useField } from './Worship';
 
@@ -68,11 +68,21 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
   const words = meaning.surah(n);
   // Scrolling near the bottom brings the next ayahs.
   const end = useContext(End);
+  const follow = useContext(Follow);
+  const cards = useRef<Record<number, unknown>>({});
   const sound = useRecitation();
   useEffect(() => {
     end.current = () => setCount(k => Math.min(k + 10, max - start + 1));
     return () => { end.current = null; };
   }, [end, max, start]);
+  // The recitation carries on from ayah to ayah: show the one being read and bring it into view.
+  const heard = sound.now?.ayah[0] === n ? sound.now.ayah[1] : 0;
+  useEffect(() => {
+    if (!heard || heard < start) return;
+    if (heard > start + count - 3) setCount(Math.min(heard - start + 4, max - start + 1));
+    const timer = setTimeout(() => follow(cards.current[heard]), 80);
+    return () => clearTimeout(timer);
+  }, [heard]);
   const jump = (a: number) => { setStart(Math.min(max, Math.max(1, a))); setCount(10); setTafsir(null); setNote(null); toTop(); };
   const typed = +latin(ask).replace(/\D/g, '');
   const submit = () => { if (typed) jump(typed); setAsk(''); };
@@ -113,7 +123,8 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
         const spot = `s:${n}:${a}`, marked = saved.includes(spot), done = read.includes(`${n}:${a}`);
         const playing = sound.now?.ayah[0] === n && sound.now.ayah[1] === a;
         return (
-          <Card key={a} style={{ gap: 10, paddingBottom: 6, borderColor: a === from && from > 1 ? c.gold : c.line }}>
+          <View key={a} ref={el => { cards.current[a] = el; }}>
+          <Card style={{ gap: 10, paddingBottom: 6, borderColor: a === from && from > 1 ? c.gold : c.line }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <T w="black" color={c.gold}>{num(n)}:{num(a)}</T>
               {done && <Icon name="check-circle" size={20} />}
@@ -147,12 +158,13 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
               </View>
             )}
             <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: c.line }}>
-              <Act icon={playing ? 'stop-circle-outline' : 'play-circle-outline'} label={playing ? t('stopWord') : t('playShort')} on={playing} onPress={() => (playing ? sound.stop() : sound.play([[n, a]]))} />
+              <Act icon={playing ? 'stop-circle-outline' : 'play-circle-outline'} label={playing ? t('stopWord') : t('playShort')} on={playing} onPress={() => (playing ? sound.stop() : sound.play(Array.from({ length: max - a + 1 }, (_, i): [number, number] => [n, a + i])))} />
               <Act icon="book-open-outline" label={t('tafsirWord')} on={tafsir === a} onPress={() => setTafsir(tafsir === a ? null : a)} />
               <Act icon={marked ? 'bookmark' : 'bookmark-outline'} label={t('saveName')} on={marked} onPress={() => onBookmark(spot)} />
               <Act icon={done ? 'check-circle' : 'check-circle-outline'} label={t('readWord')} on={done} onPress={() => toggleRead(`${n}:${a}`)} />
             </View>
           </Card>
+          </View>
         );
       })}
     </View>

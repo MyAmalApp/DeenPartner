@@ -24,7 +24,7 @@ import { Deeds, Profile } from './src/screens/Other';
 import Mushaf from './src/screens/Mushaf';
 import { useLockCounts } from './src/lockCounter';
 import { Badge, useInbox } from './src/inbox';
-import { AppContext, End, Top, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship } from './src/store';
+import { AppContext, End, Top, dayKey, emptyDay, offset, Tab, useApp, useStore, Worship, Follow } from './src/store';
 import { darkColors, light } from './src/theme';
 import { Icon, IconName, T, Tap } from './src/ui';
 
@@ -49,6 +49,12 @@ function Shell({ tab }: { tab: Tab }) {
   );
   return (
     <Top.Provider value={() => scroller.current?.scrollTo({ y: 0, animated: false })}>
+    <Follow.Provider value={view => {
+      const v = view as any, page = scroller.current as any;
+      if (!v) return;
+      if (Platform.OS === 'web') v.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else v.measureLayout(page?.getInnerViewRef?.(), (_x: number, y: number) => page.scrollTo({ y: Math.max(0, y - 12), animated: true }), () => {});
+    }}>
     <End.Provider value={nearEnd}>
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={home || c.dark ? 'light' : 'dark'} />
@@ -82,6 +88,7 @@ function Shell({ tab }: { tab: Tab }) {
       </View>
     </View>
     </End.Provider>
+    </Follow.Provider>
     </Top.Provider>
   );
 }

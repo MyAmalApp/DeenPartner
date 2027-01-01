@@ -24,6 +24,7 @@ export function useRecitation() {
   const [failed, setFailed] = useState(false);
   const player = useRef<AudioPlayer | null>(null);
   const job = useRef<{ list: Ayah[]; i: number; time: number; round: number } | null>(null);
+  const began = useRef(0);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The latest choices, for the listener that outlives a render.
   const opts = useRef({ each, loop, base: reciter.base });
@@ -33,6 +34,7 @@ export function useRecitation() {
   const start = () => {
     const j = job.current!, [s, a] = j.list[j.i];
     const url = `${opts.current.base}${String(s).padStart(3, '0')}${String(a).padStart(3, '0')}.mp3`;
+    began.current = Date.now();
     player.current!.replace({ uri: url });
     player.current!.play();
     setNow({ ayah: [s, a], time: j.time, round: j.round });
@@ -42,8 +44,9 @@ export function useRecitation() {
   };
   const next = () => {
     const j = job.current;
-    if (!j) return;
-    if (j.time < opts.current.each) { j.time++; player.current!.seekTo(0).then(() => job.current === j && player.current!.play()); setNow({ ayah: j.list[j.i], time: j.time, round: j.round }); return; }
+    // Android can report one ending twice: a second one straight after a start is not real.
+    if (!j || Date.now() - began.current < 250) return;
+    if (j.time < opts.current.each) { j.time++; began.current = Date.now(); player.current!.seekTo(0).then(() => job.current === j && player.current!.play()); setNow({ ayah: j.list[j.i], time: j.time, round: j.round }); return; }
     j.time = 1;
     if (++j.i >= j.list.length) {
       j.i = 0;
