@@ -17,7 +17,7 @@ export function useRecitation() {
   const { c, data, update, t } = useApp();
   const mushaf = data.mushaf ?? { version: 'hifz' as const, marks: [] as string[] };
   const reciter = RECITERS.find(r => r.id === mushaf.reciter) ?? RECITERS[0];
-  const each = mushaf.each ?? 3, loop = mushaf.loop ?? 1;
+  const each = mushaf.each ?? 1, loop = mushaf.loop ?? 1;
   const set = (x: { reciter?: string; each?: number; loop?: number }) => update(d => ({ ...d, mushaf: { ...mushaf, ...d.mushaf, ...x } }));
 
   const [now, setNow] = useState<{ ayah: Ayah; time: number; round: number } | null>(null);
