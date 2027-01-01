@@ -196,7 +196,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
 }
 
 export default function Mushaf() {
-  const { c, t, data, update, onBack, section } = useApp();
+  const { c, t, data, update, onBack, section, today } = useApp();
   const toTop = useContext(Top);
   const field = useField();
   const saved = data.mushaf ?? { version: 'hifz' as Version, marks: [] as Spot[] };
@@ -205,6 +205,15 @@ export default function Mushaf() {
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<Spot | null>(null);
   const [night, setNight] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  // Pages learnt by heart, private to this phone: page -> the day it was last gone over.
+  const memorised = saved.memorised ?? {};
+  const keep = (page: number, day?: string) => {
+    const next = { ...memorised };
+    if (day) next[page] = day; else delete next[page];
+    set({ memorised: next });
+  };
+  const daysSince = (day: string) => Math.round((Date.parse(today) - Date.parse(day)) / 86400000);
   const sound = useRecitation();
   // Turning the page or closing it ends the recitation.
   useEffect(() => () => sound.stop(), [open]);
@@ -291,13 +300,14 @@ export default function Mushaf() {
             <T size={12} color={c.muted}>{t(saved.version === 'hifz' ? 'mushafHifz' : 'mushafNoorani')}{sheet ? ` · ${t('page')} ${num(sheet)} · ${t('paraWord')} ${num(PARA_PAGE.filter(x => x <= sheet).length)}` : ''}</T>
           </View>
           <Tap label={t('textSize')} accessibilityState={{ selected: big }} onPress={() => setBig(!big)} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={big ? 'magnify-minus-outline' : 'magnify-plus-outline'} /></Tap>
+          {!!sheet && <Tap label={t(hidden ? 'showText' : 'hideText')} accessibilityState={{ selected: hidden }} onPress={() => setHidden(!hidden)} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={hidden ? 'eye-outline' : 'eye-off-outline'} /></Tap>}
           <Tap label={t('nightRead')} accessibilityState={{ selected: night }} onPress={() => setNight(!night)} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={night ? 'white-balance-sunny' : 'weather-night'} /></Tap>
           <Tap label={t('bookmark')} accessibilityState={{ selected: marked }} onPress={() => set({ last: open, marks: marked ? saved.marks.filter(x => x !== open) : [open, ...saved.marks] })} style={{ width: 42, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name={marked ? 'bookmark' : 'bookmark-outline'} color={marked ? c.gold : c.green} /></Tap>
         </View>
         {/* The page itself: empty lines where a build carries no pages. */}
         <View style={{ backgroundColor: paper, borderRadius: 8, borderWidth: 2, borderColor: '#B89B4F', padding: 5 }}>
           <View style={{ borderWidth: 1, borderColor: '#B89B4F', borderRadius: 4, paddingHorizontal: sheet ? 6 : 16, paddingVertical: 10 }}>
-            {sheet ? <HifzPage n={sheet} ink={night ? '#E8E2CF' : '#14241D'} rule={ink} big={big} surah={surah} /> : <>
+            {sheet ? <HifzPage n={sheet} ink={night ? '#E8E2CF' : '#14241D'} rule={ink} big={big} surah={surah} hidden={hidden} reveal={t('showLine')} /> : <>
             {Array.from({ length: LINES[saved.version] }, (_, i) => (
               <View key={i} style={{ height: (saved.version === 'hifz' ? 28 : 46) * (big ? 1.3 : 1), justifyContent: 'center', borderBottomWidth: 1, borderColor: ink }} />
             ))}
@@ -307,6 +317,12 @@ export default function Mushaf() {
             </>}
           </View>
         </View>
+        {!!memorised[sheet] && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <T size={12} w="bold" color={c.green}>{t('memorisedWord')} · {daysSince(memorised[sheet]) ? `${num(daysSince(memorised[sheet]))} ${t('daysAgo')}` : t('revisedToday')}</T>
+            {daysSince(memorised[sheet]) > 0 && <Chip label={t('reviseDone')} onPress={() => keep(sheet, today)} />}
+          </View>
+        )}
         {!!sheet && sound.bar(true)}
         {saved.version === 'noorani' && <T size={12} color={c.muted} style={{ textAlign: 'center' }}>{t('tajweedLater')}</T>}
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
@@ -314,7 +330,7 @@ export default function Mushaf() {
           {sheet ? sound.loopAyah : <Tool icon="repeat" label={t('repeatWord')} off />}
           <Tool icon={sound.now ? 'stop-circle' : 'play-circle'} label={sound.now ? t('stopWord') : t('playWord')} off={!sheet} on={!!sound.now} onPress={() => (sound.now ? sound.stop() : sound.play(HIFZ!.ayahs[sheet - 1]))} />
           {!!sheet && sound.loopPage}
-          <Tool icon="check-circle-outline" label={t('readWord')} off />
+          <Tool icon={memorised[sheet] ? 'check-circle' : 'check-circle-outline'} label={t('memorisedWord')} off={!sheet} on={!!memorised[sheet]} onPress={() => keep(sheet, memorised[sheet] ? undefined : today)} />
           <Tool icon="chevron-right" label={t('nextOne')} off={at >= max} onPress={() => step(1)} />
         </View>
       </View>
@@ -370,12 +386,37 @@ export default function Mushaf() {
               <View style={{ flex: 1 }}><T size={11} w="bold" color={c.muted}>{t('cont')}</T><T w="black" numberOfLines={1}>{title(saved.last)}</T></View>
             </Tap>
           )}
+          {HIFZ && saved.version === 'hifz' && (() => {
+            const pages = Object.keys(memorised).map(Number);
+            // Anything left a week or more is due again, longest waiting first.
+            const due = pages.filter(p => daysSince(memorised[p]) >= 7).sort((a, b) => daysSince(memorised[b]) - daysSince(memorised[a]));
+            return (
+              <Card style={{ gap: 8, paddingVertical: 12 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <T w="black">{t('memorisedWord')}</T>
+                  <T w="black" color={c.green}>{num(pages.length)}/{num(610)} {t('page')}</T>
+                </View>
+                <View style={{ height: 6, borderRadius: 3, backgroundColor: c.soft, overflow: 'hidden' }}><View style={{ height: 6, width: `${(pages.length / 610) * 100}%`, backgroundColor: c.green }} /></View>
+                {due.length > 0 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <T size={12} w="bold" color={c.goldText}>{t('reviseDue')}:</T>
+                    {due.slice(0, 6).map(p => <Chip key={p} label={`${t('page')} ${num(p)}`} onPress={() => show(`g:${p}`)} />)}
+                    {due.length > 6 && <T size={12} color={c.muted}>+{num(due.length - 6)}</T>}
+                  </View>
+                )}
+              </Card>
+            );
+          })()}
           <Segments value={list} options={[{ id: 'surah', name: t('surahWord') }, { id: 'para', name: t('paraWord') }, { id: 'saved', name: t('savedWord') }]} onChange={setList} />
           {list === 'para' ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {Array.from({ length: 30 }, (_, i) => (
                 <Tap key={i} label={`${t('paraWord')} ${i + 1}`} onPress={() => show(`p:${i + 1}`)} style={{ flexBasis: '15%', flexGrow: 1, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.card, borderWidth: 1, borderColor: c.line }}>
                   <T w="black" color={c.green}>{num(i + 1)}</T>
+                  {saved.version === 'hifz' && (() => {
+                    const n = Object.keys(memorised).filter(p => +p >= PARA_PAGE[i] && +p < (PARA_PAGE[i + 1] ?? 611)).length;
+                    return n ? <T size={9} w="bold" color={c.goldText}>{num(n)}/{num((PARA_PAGE[i + 1] ?? 611) - PARA_PAGE[i])}</T> : null;
+                  })()}
                 </Tap>
               ))}
             </View>
