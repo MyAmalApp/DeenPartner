@@ -43,6 +43,31 @@ function search(q: string): Spot[] {
 }
 
 // Noorani reading: one card for each ayah, scrolling down. Only a few are drawn at a time.
+// Where the Arabic, the meanings and the recitation come from: shown under Settings.
+export function Credits() {
+  const { c, t } = useApp();
+  const [shown, setShown] = useState(false);
+  const link = (label: string, url: string) => (
+    <T key={url} size={12} color={c.muted} accessibilityRole="link" onPress={() => Linking.openURL(url)} style={{ textDecorationLine: 'underline', paddingVertical: 4 }}>{label}</T>
+  );
+  return (
+    <View style={{ alignItems: 'center' }}>
+      <Tap label={t('creditsWord')} accessibilityState={{ expanded: shown }} onPress={() => setShown(!shown)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40 }}>
+        <Icon name="information-outline" size={16} color={c.muted} />
+        <T size={12} color={c.muted}>{t('creditsWord')}</T>
+        <Icon name={shown ? 'chevron-up' : 'chevron-down'} size={16} color={c.muted} />
+      </Tap>
+      {shown && (
+        <View style={{ alignItems: 'center' }}>
+          {!!QURAN_CREDIT && link(`${t('arabicWord')}: ${QURAN_CREDIT}`, QURAN_LINK)}
+          {MEANINGS.map(m => link(`${m.name}: ${m.credit}`, 'https://quranenc.com'))}
+          {link(`${t('recitationWord')}: Alafasy (audio-cdn.tarteel.ai) · Sudais (audio.qurancdn.com)`, 'https://qul.tarteel.ai')}
+        </View>
+      )}
+    </View>
+  );
+}
+
 // The source marks headings with <b> tags: show them as bold, not as tags.
 const bold = (x: string) => x.split(/<\/?b>/).map((part, i) => (i % 2 ? <Text key={i} style={{ fontWeight: 'bold' }}>{part}</Text> : part));
 
@@ -111,9 +136,6 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
       {MEANINGS.length > 1 && (
         <Segments value={lang} options={MEANINGS.map(x => ({ id: x.id, name: x.name }))} onChange={setLang} />
       )}
-      <T size={11} color={c.muted} style={{ textAlign: 'center' }}>{meaning.credit}</T>
-      {/* The text's licence asks for a link to its source. */}
-      {!!QURAN_CREDIT && <T size={11} color={c.muted} accessibilityRole="link" onPress={() => Linking.openURL(QURAN_LINK)} style={{ textAlign: 'center', textDecorationLine: 'underline' }}>{t('arabicWord')}: {QURAN_CREDIT}</T>}
       {/* Every surah but the first and the ninth opens with the basmala, shown on its own line. */}
       {!!QURAN && start === 1 && n !== 1 && n !== 9 && (
         <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{basmala(QURAN, n).line}</T>

@@ -7,6 +7,7 @@ import { pickPhoto } from '../photos';
 import { CATS } from '../compete';
 import { flag, PlaceFields } from './Welcome';
 import AccountCard from './AccountCard';
+import { Credits } from './Mushaf';
 import { DEEDS } from '../data';
 import { dayKey, initial, offset, streak, toggle, total, useApp } from '../store';
 import { Card, Check, Chip, Icon, IconName, T, Tap } from '../ui';
@@ -143,6 +144,7 @@ export function Profile() {
         }} />
       </Card>
       {me.google && <AccountCard />}
+      <Credits />
       {failed && <T color={c.goldText}>{t('noNet')}</T>}
     </View>
   );
