@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { HIFZ, QURAN } from '../quran/source';
+import { HIFZ, QURAN, basmala } from '../quran/source';
 import { T } from '../ui';
 
 // The page each para opens on in the 15-line print.
@@ -24,7 +24,7 @@ export default function HifzPage({ n, ink, rule, big, surah }: { n: number; ink:
               <T w="black" color={ink}>{surah(line[2])}</T>
             </View>
           ) : line[0] === 'b' ? (
-            <Text style={[font, { textAlign: 'center', writingDirection: 'rtl' }]}>{QURAN![0][0].slice(0, QURAN![0][0].lastIndexOf(' '))}</Text>
+            <Text style={[font, { textAlign: 'center', writingDirection: 'rtl' }]}>{basmala(QURAN!, 2).line}</Text>
           ) : (
             // Larger type no longer fits the printed line, so it wraps.
             <View style={{ flexDirection: 'row-reverse', flexWrap: big ? 'wrap' : 'nowrap', justifyContent: line[1] || big ? 'center' : 'space-between', columnGap: size * 0.18 }}>

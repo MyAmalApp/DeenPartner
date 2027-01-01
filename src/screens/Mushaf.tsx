@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState, useRef } from 'react';
-import { TextInput, View, Text } from 'react-native';
+import { TextInput, View, Text, Linking } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
-import { HIFZ, QURAN } from '../quran/source';
+import { HIFZ, QURAN, QURAN_CREDIT, basmala } from '../quran/source';
 import { useRecitation } from '../audio';
 import HifzPage, { PARA_PAGE, surahPage } from './HifzPage';
 import { MEANINGS } from '../quran/meaning';
@@ -112,9 +112,11 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
         <Segments value={lang} options={MEANINGS.map(x => ({ id: x.id, name: x.name }))} onChange={setLang} />
       )}
       <T size={11} color={c.muted} style={{ textAlign: 'center' }}>{meaning.credit}</T>
-      {/* Every surah but the first and the ninth opens with the basmala: the words of 1:1 without its end mark. */}
+      {/* The text's licence asks for a link to its source. */}
+      {!!QURAN_CREDIT && <T size={11} color={c.muted} accessibilityRole="link" onPress={() => Linking.openURL('https://tanzil.net')} style={{ textAlign: 'center', textDecorationLine: 'underline' }}>{t('arabicWord')}: {QURAN_CREDIT}</T>}
+      {/* Every surah but the first and the ninth opens with the basmala, shown on its own line. */}
       {!!QURAN && start === 1 && n !== 1 && n !== 9 && (
-        <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{QURAN[0][0].slice(0, QURAN[0][0].lastIndexOf(' '))}</T>
+        <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{basmala(QURAN, n).line}</T>
       )}
       {sound.bar(false)}
       {read.length > 0 && <T size={12} w="bold" color={c.green} style={{ textAlign: 'center' }}>{t('readToday')}: {num(read.length)}</T>}
@@ -131,7 +133,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
             </View>
             {/* Empty lines where a build carries no Arabic text. */}
             {QURAN ? (
-              <T style={{ fontFamily: 'Quran', fontSize: big ? 36 : 28, lineHeight: big ? 76 : 60, textAlign: 'right', writingDirection: 'rtl' }}>{QURAN[n - 1][a - 1]}</T>
+              <T style={{ fontFamily: 'Quran', fontSize: big ? 36 : 28, lineHeight: big ? 76 : 60, textAlign: 'right', writingDirection: 'rtl' }}>{a === 1 ? basmala(QURAN, n).first : QURAN[n - 1][a - 1]}</T>
             ) : (
               <View accessibilityLabel={t('quranLater')} style={{ alignItems: 'flex-end', gap: big ? 26 : 18, paddingVertical: big ? 16 : 10 }}>
                 {[100, 62].map(w => <View key={w} style={{ width: `${w}%`, height: big ? 14 : 10, borderRadius: 7, backgroundColor: c.line }} />)}
