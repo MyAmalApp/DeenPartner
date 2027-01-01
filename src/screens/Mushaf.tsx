@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState, useRef } from 'react';
 import { TextInput, View, Text, Linking } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
-import { HIFZ, QURAN, QURAN_CREDIT, basmala } from '../quran/source';
+import { HIFZ, QURAN, QURAN_CREDIT, QURAN_LINK, basmala } from '../quran/source';
 import { useRecitation } from '../audio';
 import HifzPage, { PARA_PAGE, surahPage } from './HifzPage';
 import { MEANINGS } from '../quran/meaning';
@@ -113,7 +113,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
       )}
       <T size={11} color={c.muted} style={{ textAlign: 'center' }}>{meaning.credit}</T>
       {/* The text's licence asks for a link to its source. */}
-      {!!QURAN_CREDIT && <T size={11} color={c.muted} accessibilityRole="link" onPress={() => Linking.openURL('https://tanzil.net')} style={{ textAlign: 'center', textDecorationLine: 'underline' }}>{t('arabicWord')}: {QURAN_CREDIT}</T>}
+      {!!QURAN_CREDIT && <T size={11} color={c.muted} accessibilityRole="link" onPress={() => Linking.openURL(QURAN_LINK)} style={{ textAlign: 'center', textDecorationLine: 'underline' }}>{t('arabicWord')}: {QURAN_CREDIT}</T>}
       {/* Every surah but the first and the ninth opens with the basmala, shown on its own line. */}
       {!!QURAN && start === 1 && n !== 1 && n !== 9 && (
         <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{basmala(QURAN, n).line}</T>
