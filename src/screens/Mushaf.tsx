@@ -55,7 +55,13 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
   const [count, setCount] = useState(10);
   const [ask, setAsk] = useState('');
   const [tafsir, setTafsir] = useState<number | null>(null);
-  const [read, setRead] = useState<number[]>([]);
+  // Marking an ayah as read adds it to today's ayahs, which the ranking counts; once a day each.
+  const { data, today, updateDay } = useApp();
+  const read = data.days[today]?.read ?? [];
+  const toggleRead = (key: string) => updateDay(d => {
+    const had = d.read?.includes(key);
+    return { ...d, read: had ? d.read!.filter(x => x !== key) : [...(d.read ?? []), key], ayahs: Math.max(0, (d.ayahs ?? 0) + (had ? -1 : 1)) };
+  });
   const [big, setBig] = useState(false);
   const [note, setNote] = useState<number | null>(null);
   const meaning = MEANINGS.find(x => x.id === lang) ?? MEANINGS[0];
@@ -101,9 +107,10 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
         <T style={{ fontFamily: 'Quran', fontSize: 28, lineHeight: 56, textAlign: 'center', writingDirection: 'rtl' }}>{QURAN[0][0].slice(0, QURAN[0][0].lastIndexOf(' '))}</T>
       )}
       {sound.bar(false)}
+      {read.length > 0 && <T size={12} w="bold" color={c.green} style={{ textAlign: 'center' }}>{t('readToday')}: {num(read.length)}</T>}
       {start > 1 && <Chip label={t('earlier')} onPress={() => jump(start - 10)} />}
       {shown.map(a => {
-        const spot = `s:${n}:${a}`, marked = saved.includes(spot), done = read.includes(a);
+        const spot = `s:${n}:${a}`, marked = saved.includes(spot), done = read.includes(`${n}:${a}`);
         const playing = sound.now?.ayah[0] === n && sound.now.ayah[1] === a;
         return (
           <Card key={a} style={{ gap: 10, paddingBottom: 6, borderColor: a === from && from > 1 ? c.gold : c.line }}>
@@ -143,7 +150,7 @@ function AyahList({ n, from, saved, onBookmark, go, name, num, lang, setLang }: 
               <Act icon={playing ? 'stop-circle-outline' : 'play-circle-outline'} label={playing ? t('stopWord') : t('playShort')} on={playing} onPress={() => (playing ? sound.stop() : sound.play([[n, a]]))} />
               <Act icon="book-open-outline" label={t('tafsirWord')} on={tafsir === a} onPress={() => setTafsir(tafsir === a ? null : a)} />
               <Act icon={marked ? 'bookmark' : 'bookmark-outline'} label={t('saveName')} on={marked} onPress={() => onBookmark(spot)} />
-              <Act icon={done ? 'check-circle' : 'check-circle-outline'} label={t('readWord')} on={done} onPress={() => setRead(done ? read.filter(x => x !== a) : [...read, a])} />
+              <Act icon={done ? 'check-circle' : 'check-circle-outline'} label={t('readWord')} on={done} onPress={() => toggleRead(`${n}:${a}`)} />
             </View>
           </Card>
         );
