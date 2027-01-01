@@ -7,7 +7,7 @@ import { Bar, Card, Chip, Icon, T, Tap } from '../ui';
 import { useField } from './Worship';
 import Groups from './Groups';
 import { db } from '../api';
-import Hifz from './Hifz';
+import HifzLobby, { View as LobbyView } from './Lobby';
 import { FriendsCard, useFriends } from './Friends';
 import { Alerts } from '../inbox';
 
@@ -22,6 +22,7 @@ export default function Compete() {
   const [msg, setMsg] = useState<'badCode' | 'added' | 'needName' | 'ownName' | ''>('');
   const scores = myScores(data);
   const friends = useFriends();
+  const [lobby, setLobby] = useState<LobbyView>(null);
   const share = () => {
     if (!data.name.trim()) return setMsg('needName');
     const text = makeCode(data);
@@ -35,12 +36,15 @@ export default function Compete() {
     update(d => ({ ...d, friends: [...d.friends.filter(x => x.name.toLowerCase() !== f.name.toLowerCase()), f] }));
     setPaste(''); setMsg('added');
   };
+  // A lobby takes the whole screen.
+  if (lobby) return <HifzLobby view={lobby} setView={setLobby} />;
   return (
     <View style={{ gap: 14 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Icon name="sword-cross" size={26} color={c.gold} /><T size={26} w="black">{t('compete')}</T></View>
       <Alerts />
       <Tournament />
       <Groups />
+      <HifzLobby view={null} setView={setLobby} />
       <Card>
         <T w="black">{t('todayScore')}</T>
         {CATS.map((x, i) => {
@@ -73,7 +77,6 @@ export default function Compete() {
       </Card>
       )}
       <Chip label={`${t('leaderboard')} →`} onPress={() => go('board')} />
-      <Hifz />
     </View>
   );
 }

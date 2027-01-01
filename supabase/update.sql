@@ -1692,3 +1692,70 @@ end $$;
 revoke execute on function public.knows(uuid) from public, anon, authenticated;
 revoke execute on function public.set_alias(text), public.set_photo(text), public.my_profile(), public.photos(uuid[]) from public, anon;
 grant execute on function public.set_alias(text), public.set_photo(text), public.my_profile(), public.photos(uuid[]) to authenticated;
+
+-- Monthly Hifz lobbies: one para or surah per person each month. Safe to run again; deletes nothing.
+create table if not exists public.hifz_entries (
+  user_id uuid not null references public.profiles(id) on delete cascade, month date not null,
+  kind text not null check (kind in ('p','s')), num int not null, done int not null default 0,
+  updated timestamptz not null default now(), finished_at timestamptz,
+  primary key (user_id, month));
+alter table public.hifz_entries enable row level security;
+
+create or replace function public.hifz_month() returns date language sql stable set search_path = public, pg_temp as $$
+  select date_trunc('month', now() at time zone 'Asia/Dhaka')::date
+$$;
+
+-- Pages in a para (15-line print) or ayahs in a surah; null when there is no such one.
+create or replace function public.hifz_total(p_kind text, p_num int) returns int language sql immutable set search_path = public, pg_temp as $$
+  select case p_kind
+    when 'p' then (array[21,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,24,25])[p_num]
+    when 's' then (array[7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6])[p_num]
+  end
+$$;
+
+create or replace function public.hifz_mine() returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
+  select jsonb_build_object('kind', kind, 'num', num, 'done', done) from hifz_entries where user_id = auth.uid() and month = hifz_month()
+$$;
+
+create or replace function public.hifz_counts() returns table (kind text, num int, members bigint) language sql stable security definer set search_path = public, pg_temp as $$
+  select e.kind, e.num, count(*) from hifz_entries e where e.month = hifz_month() group by 1, 2
+$$;
+
+create or replace function public.hifz_join(p_kind text, p_num int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'Enter your name first'; end if;
+  if hifz_total(p_kind, p_num) is null then raise exception 'No such lobby'; end if;
+  insert into hifz_entries (user_id, month, kind, num) values (auth.uid(), hifz_month(), p_kind, p_num) on conflict do nothing;
+  if not found then raise exception 'HIFZ_ONE'; end if;
+end $$;
+
+create or replace function public.hifz_leave() returns void language sql security definer set search_path = public, pg_temp as $$
+  delete from hifz_entries where user_id = auth.uid() and month = hifz_month()
+$$;
+
+create or replace function public.hifz_progress(p_done int) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update hifz_entries set done = greatest(0, least(coalesce(p_done, 0), hifz_total(kind, num))), updated = now(),
+    finished_at = case when p_done >= hifz_total(kind, num) then coalesce(finished_at, now()) end
+    where user_id = auth.uid() and month = hifz_month();
+  if not found then raise exception 'Join a lobby first'; end if;
+end $$;
+
+-- Everyone in one lobby, by the ranking name: finished first (earliest first), then by how much is done.
+create or replace function public.hifz_lobby(p_kind text, p_num int)
+returns table (user_id uuid, name text, done int, finished boolean, is_me boolean, place bigint) language sql stable security definer set search_path = public, pg_temp as $$
+  with ranked as (
+    select e.user_id, coalesce(p.alias, p.name) as name, e.done, e.finished_at is not null as finished,
+      rank() over (order by e.finished_at asc nulls last, e.done desc) as place
+    from hifz_entries e join profiles p on p.id = e.user_id
+    where e.month = hifz_month() and e.kind = p_kind and e.num = p_num
+      and exists (select 1 from profiles where id = auth.uid())
+      and (e.user_id = auth.uid() or (select count(*) from reports r where r.target = e.user_id) < 5))
+  select r.user_id, r.name, r.done, r.finished, r.user_id = auth.uid(), r.place from ranked r
+  where r.place <= 100 or r.user_id = auth.uid() order by r.place, r.name limit 120
+$$;
+
+revoke execute on function public.hifz_month(), public.hifz_total(text, int) from public, anon, authenticated;
+revoke execute on function public.hifz_mine(), public.hifz_counts(), public.hifz_join(text, int), public.hifz_leave(), public.hifz_progress(int), public.hifz_lobby(text, int) from public, anon;
+grant execute on function public.hifz_mine(), public.hifz_counts(), public.hifz_join(text, int), public.hifz_leave(), public.hifz_progress(int), public.hifz_lobby(text, int) to authenticated;
+select 'HIFZ LOBBY DONE';

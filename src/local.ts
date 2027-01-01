@@ -1,5 +1,6 @@
 // Test mode: the same calls as the database, kept on this phone. Only you are a member, and no data is invented.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AYAHS } from './data';
 
 type Goal = { title: string; category: string; target: number; starts: string };
 type LocalGroup = { id: string; name: string; type: string; description?: string; approval: boolean; versus: boolean; categories?: string[]; goals: Goal[] };
@@ -99,6 +100,17 @@ export async function localRpc(fn: string, a: Record<string, any>): Promise<unkn
   else if (fn === 'set_photo') s.photo = a.p_photo;
   else if (fn === 'my_profile') out = { alias: s.alias ?? null, photo: s.photo ?? null, can_change: s.aliasMonth !== new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 7) };
   else if (fn === 'photos') out = s.photo && a.p_ids.includes('me') ? [{ user_id: 'me', photo: s.photo }] : [];
+  else if (/^hifz_/.test(fn)) {
+    const month = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 7);
+    const x = s as any, mine = x.lobby?.month === month ? x.lobby : null;
+    const total = (kind: string, n: number) => (kind === 'p' ? (n === 30 ? 25 : n === 29 ? 24 : n === 1 ? 21 : 20) : AYAHS[n - 1]);
+    if (fn === 'hifz_mine') out = mine ? { kind: mine.kind, num: mine.num, done: mine.done } : null;
+    else if (fn === 'hifz_counts') out = mine ? [{ kind: mine.kind, num: mine.num, members: 1 }] : [];
+    else if (fn === 'hifz_join') { if (mine) throw new Error('HIFZ_ONE'); x.lobby = { month, kind: a.p_kind, num: a.p_num, done: 0 }; }
+    else if (fn === 'hifz_leave') delete x.lobby;
+    else if (fn === 'hifz_progress') { if (!mine) throw new Error('Join a lobby first'); mine.done = Math.max(0, Math.min(a.p_done, total(mine.kind, mine.num))); }
+    else out = mine && mine.kind === a.p_kind && mine.num === a.p_num ? [{ user_id: 'me', name: s.alias || s.name, done: mine.done, finished: mine.done === total(mine.kind, mine.num), is_me: true, place: 1 }] : [];
+  }
   else if (fn === 'leave_public') delete s.place;
   else if (fn === 'my_public') out = s.place ? [s.place] : [];
   else if (fn === 'public_board') {
