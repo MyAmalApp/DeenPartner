@@ -9,6 +9,8 @@ import { AYAHS, SURAHS } from '../data';
 
 const HADITH: [string, string][] = [['Riyad as-Salihin', 'রিয়াদুস সালিহীন'], ['Forty Hadith (Nawawi)', 'ইমাম নববীর ৪০ হাদিস'], ['Sahih al-Bukhari', 'সহীহ বুখারী'], ['Sahih Muslim', 'সহীহ মুসলিম'], ['Sunan Abi Dawud', 'সুনান আবু দাউদ'], ['Jami at-Tirmidhi', 'জামে তিরমিযী']];
 const SEERAH: [string, string][] = [['The Sealed Nectar', 'আর-রাহীকুল মাখতূম'], ['Sirat Ibn Hisham', 'সীরাতে ইবনে হিশাম']];
+// Kinds of reading rather than particular authors, since people follow different ones.
+const LITERATURE: [string, string][] = [['Aqidah', 'আকীদা'], ['Fiqh and rulings', 'ফিকহ ও মাসায়েল'], ['Purification of the heart', 'আত্মশুদ্ধি'], ['Lives of the Companions', 'সাহাবীদের জীবনী'], ['Islamic history', 'ইসলামের ইতিহাস'], ['Family and character', 'পরিবার ও আখলাক']];
 
 type Pane = 'today' | 'month' | 'plan' | 'self';
 // Set by the Home card when last month's result is tapped.
@@ -19,6 +21,7 @@ export default function Amal() {
   const field = useField();
   const [pane, setPane] = useState<Pane>(() => (reportAsked ? 'month' : 'today'));
   const [own, setOwn] = useState('');
+  const [typed, setTyped] = useState<Record<string, boolean>>({});
   // The month being looked back on; empty means this one.
   const [seen, setSeen] = useState(() => { const m = reportAsked; reportAsked = ''; return m; });
   const bn = data.lang === 'bn';
@@ -185,21 +188,22 @@ export default function Amal() {
             <T w="black">{t('whatToRead')}</T>
             <Select label={t('reciteSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('tr', +v)} />
             <Select label={t('meaningSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('mn', +v)} />
-            {([['hadith', 'hadithBook', HADITH, 30], ['seerah', 'seerahBook', SEERAH, 60], ['book', 'litBook', [], 60]] as const).map(([id, label, known, start]) => {
+            {([['hadith', 'hadithBook', HADITH, 30], ['seerah', 'seerahBook', SEERAH, 60], ['book', 'litBook', LITERATURE, 60]] as const).map(([id, label, known, start]) => {
               const value = plan?.picks?.[id] ?? '';
-              const choose = (v: string) => savePlan(p => ({ ...p, picks: { ...p.picks, [id]: v }, targets: { ...p.targets, [id]: p.targets[id] || (v.trim() ? start : 0) } }));
+              const choose = (v: string) => savePlan(p => ({ ...p, picks: { ...p.picks, [id]: v }, targets: { ...p.targets, [id]: p.targets[id] || (v ? start : 0) } }));
+              // A saved name that is not among the suggestions is one the person typed.
+              const at = known.findIndex(k => k.includes(value));
+              const typing = typed[id] || (!!value && at < 0);
+              // Typing one's own comes first, so a long list never hides it.
+              const options = [{ id: 'other', name: t('otherName') }, ...known.map(([en, b], i) => ({ id: String(i), name: bn ? b : en })), ...(value || typing ? [{ id: 'none', name: t('clearChoice') }] : [])];
               return (
                 <View key={id} style={{ gap: 6 }}>
-                  <T size={13} w="bold">{t(label)}</T>
-                  {known.length > 0 && (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      {known.map(([en, b]) => {
-                        const text = bn ? b : en;
-                        return <Chip key={en} label={text} on={value === text} onPress={() => choose(value === text ? '' : text)} />;
-                      })}
-                    </View>
-                  )}
-                  <TextInput {...field} accessibilityLabel={t(label)} value={value} onChangeText={choose} placeholder={t('typeBook')} maxLength={60} />
+                  <Select label={t(label)} value={typing ? 'other' : at >= 0 ? String(at) : ''} placeholder={t('chooseOne')} options={options} onChange={v => {
+                    setTyped(x => ({ ...x, [id]: v === 'other' }));
+                    if (v === 'other') { if (at >= 0) choose(''); }
+                    else choose(v === 'none' ? '' : known[+v][bn ? 1 : 0]);
+                  }} />
+                  {typing && <TextInput {...field} accessibilityLabel={`${t(label)}: ${t('typeBook')}`} value={value} onChangeText={choose} placeholder={t('typeBook')} maxLength={60} />}
                 </View>
               );
             })}
