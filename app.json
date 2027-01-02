@@ -19,6 +19,10 @@
       "versionCode": 8,
       "blockedPermissions": [
         "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM"
       ]
     },
     "plugins": [
@@ -45,7 +49,8 @@
         {
           "locationWhenInUsePermission": "DeenPartner uses your location once to work out prayer times. It stays on your phone."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "icon": "./assets/icon.png"
   }

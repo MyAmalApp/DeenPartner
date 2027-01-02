@@ -7,6 +7,8 @@ import { bangla, clock, digits, Five, hanafiFor, hijri, hijriShift, Loc, METHOD_
 import { toggle, useApp } from '../store';
 import { Card, Chip, Icon, IconName, Segments, Select, T, Tap } from '../ui';
 import { useField } from './Worship';
+import PrayerMonth from './PrayerMonth';
+import { Alert, askAlerts, canAlert, scheduleAlerts } from '../prayer/alerts';
 
 const SKY: Record<Period, readonly [string, string, string]> = {
   fajr: ['#141E3C', '#353A6E', '#7E5470'], sunrise: ['#3B2B55', '#8A4A5C', '#B4703C'], morning: ['#0E4566', '#17678A', '#1F7F78'],
@@ -23,6 +25,8 @@ export default function Prayer({ header, top, children }: { header: ReactNode; t
   const [panel, setPanel] = useState(false);
   const [find, setFind] = useState('');
   const [note, setNote] = useState('');
+  const [month, setMonth] = useState(false);
+  const [bell, setBell] = useState('');
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(id); }, []);
 
   const prefs: PrayerPrefs = data.prayer ?? {};
@@ -52,6 +56,19 @@ export default function Prayer({ header, top, children }: { header: ReactNode; t
   const live = m.period === 'sunrise' ? '' : current;
   const here = stops.findIndex(x => x.id === current);
   const gone = Math.min(1, Math.max(0, (now.getTime() - m.starts.getTime()) / (m.ends.getTime() - m.starts.getTime())));
+
+  // Alerts are set again whenever the day, the place or a choice changes.
+  const key = JSON.stringify([prefs, loc, data.lang, now.toDateString()]);
+  useEffect(() => {
+    const label = (a: Alert) => (a === 'tahajjud' ? t('tahajjud') : t(a));
+    scheduleAlerts(loc, prefs, a => `${label(a)} · ${t('timeStarted')}`, (a, min) => `${label(a)} · ${digits(min, bn)} ${t('minLeft')}`).catch(() => {});
+  }, [key]);
+  const ring = async (a: Alert) => {
+    const on = !prefs.alert?.[a];
+    if (on && !(await askAlerts().catch(() => false))) return setBell(t('alertsOff'));
+    setBell(on && !canAlert ? t('alertsPhone') : '');
+    set({ alert: { ...prefs.alert, [a]: on } });
+  };
 
   const locate = async () => {
     setNote(t('locating'));
@@ -107,6 +124,7 @@ export default function Prayer({ header, top, children }: { header: ReactNode; t
             <Select label={t('calcMethod')} value={methodFor(prefs, loc.cc)} options={METHODS.map(id => ({ id, name: METHOD_NAMES[id] }))} onChange={method => set({ method })} />
             <T size={11} w="bold" color={c.muted}>{t('asrRule')}</T>
             <Segments value={hanafiFor(prefs, loc.cc) ? 'h' : 's'} options={[{ id: 'h', name: t('hanafi') }, { id: 's', name: t('shafi') }]} onChange={x => set({ hanafi: x === 'h' })} />
+            <Select label={t('remindBefore')} value={String(prefs.before ?? 0)} options={[0, 10, 15, 30].map(n => ({ id: String(n), name: n ? `${digits(n, bn)} ${t('minBefore')}` : t('atTimeOnly') }))} onChange={v => set({ before: +v })} />
             <T size={11} w="bold" color={c.muted}>{t('matchMosque')}</T>
             {[...PRAYERS, 'hijri' as const].map(p => {
               const value = p === 'hijri' ? hijriShift(prefs, loc.cc) : prefs.adj?.[p as Five] ?? 0;
@@ -124,10 +142,18 @@ export default function Prayer({ header, top, children }: { header: ReactNode; t
           </Card>
         )}
 
-        <Card style={{ gap: 0, paddingVertical: 10, paddingHorizontal: 12 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 8 }}>
-            <T w="black" size={15}>{t('myDay')}</T><T w="black" color={c.gold}>{t('prayers')} {digits(day.prayers.length, bn)}/{digits(5, bn)}</T>
+        {month && (
+          <>
+            <Chip label={`← ${t('myDay')}`} on onPress={() => setMonth(false)} />
+            <PrayerMonth loc={loc} prefs={prefs} now={now} />
+          </>
+        )}
+        {!month && <Card style={{ gap: 0, paddingVertical: 10, paddingHorizontal: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 8 }}>
+            <T w="black" size={15} style={{ flex: 1 }}>{t('myDay')}</T><T w="black" color={c.gold}>{t('prayers')} {digits(day.prayers.length, bn)}/{digits(5, bn)}</T>
+            <Tap label={t('monthTimes')} onPress={() => setMonth(true)} style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name="calendar-month-outline" size={20} /></Tap>
           </View>
+          {!!bell && <T size={11} color={c.goldText} style={{ paddingBottom: 8 }}>{bell}</T>}
           {stops.map((x, i) => {
             const done = !!x.prayer && day.prayers.includes(x.prayer), on = x.id === live, past = i < here;
             return (
@@ -144,14 +170,18 @@ export default function Prayer({ header, top, children }: { header: ReactNode; t
                 <View style={{ flex: 1, paddingTop: 5, paddingBottom: 12 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <T size={x.prayer ? 15 : 13} w={x.prayer || on ? 'black' : 'bold'} color={on ? c.green : x.prayer ? c.text : c.muted}>{x.name}</T>
-                    {on && x.prayer && !done && <T size={11} w="bold" color={c.goldText}>{t('tapCircle')}</T>}
+                    {on && x.prayer && !done && <T size={11} w="bold" color={c.goldText} style={{ flex: 1, textAlign: 'right' }}>{t('tapCircle')}</T>}
+                    {(x.prayer || x.id === 'tahajjud') && (() => {
+                      const a = (x.prayer ?? 'tahajjud') as Alert, set_ = !!prefs.alert?.[a];
+                      return <Tap label={`${t('alertFor')} ${x.name}`} accessibilityState={{ selected: set_ }} onPress={() => ring(a)} style={{ width: 34, height: 30, alignItems: 'center', justifyContent: 'center' }}><Icon name={set_ ? 'bell-ring' : 'bell-off-outline'} size={18} color={set_ ? c.gold : c.muted} /></Tap>;
+                    })()}
                   </View>
                   {!!x.note && <T size={11} color={c.muted}>{x.note}</T>}
                 </View>
               </View>
             );
           })}
-        </Card>
+        </Card>}
       </View>
     </View>
   );

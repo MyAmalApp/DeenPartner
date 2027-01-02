@@ -3,7 +3,7 @@ import { CalculationMethod, Coordinates, HighLatitudeRule, Madhab, PrayerTimes }
 import { BD_DISTRICTS } from '../districts';
 
 export type Loc = { name: string; lat: number; lon: number; cc: string; tz?: string };
-export type PrayerPrefs = { loc?: Loc; method?: Method; hanafi?: boolean; adj?: Partial<Record<Five, number>>; hijri?: number };
+export type PrayerPrefs = { loc?: Loc; method?: Method; hanafi?: boolean; adj?: Partial<Record<Five, number>>; hijri?: number; alert?: Partial<Record<Five | 'tahajjud', boolean>>; before?: number };
 export type Five = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 export const METHODS = ['Karachi', 'MuslimWorldLeague', 'UmmAlQura', 'Egyptian', 'NorthAmerica', 'Dubai', 'Qatar', 'Kuwait', 'Singapore', 'Turkey', 'Tehran', 'MoonsightingCommittee'] as const;
 export type Method = (typeof METHODS)[number];
