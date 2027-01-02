@@ -18,15 +18,24 @@ export const ITEMS: Item[] = [
   { id: 'fast', cat: 'roza', en: 'Voluntary fast', bn: 'নফল রোজা', check: true, presets: [0, 4, 8] },
   { id: 'hadith', cat: 'ilm', en: 'Hadith read', bn: 'হাদিস পড়া', presets: [0, 15, 30] },
   { id: 'book', cat: 'ilm', en: 'Islamic book (pages)', bn: 'ইসলামি বই (পাতা)', step: 5, presets: [0, 60, 150] },
+  { id: 'seerah', cat: 'ilm', en: 'Seerah (pages)', bn: 'সীরাহ (পাতা)', step: 5, presets: [0, 60, 150] },
   { id: 'sadaqah', cat: 'amal', en: 'Sadaqah', bn: 'দান-সদকা', check: true, presets: [2, 4, 8] },
   { id: 'relatives', cat: 'amal', en: 'Keeping ties with relatives', bn: 'আত্মীয়ের খোঁজ নেওয়া', check: true, presets: [2, 4, 8] },
 ];
 export const CATS: Record<string, [string, string]> = { namaz: ['Prayer', 'নামাজ'], quran: ['Quran', 'কুরআন'], zikr: ['Dhikr', 'যিকির'], roza: ['Fasting', 'রোজা'], ilm: ['Knowledge', 'ইলম'], amal: ['Good deeds', 'আমল'], own: ['My own', 'নিজের'] };
 
-export type Plan = { targets: Record<string, number>; own: { id: string; name: string }[] };
+// A deed of one's own, or a surah chosen for reading: `name` is the Bangla (or typed) name, `en` the English one.
+export type Own = { id: string; name: string; en?: string; cat?: string; check?: boolean; step?: number };
+// `picks` holds the book chosen for hadith, literature and seerah.
+export type Plan = { targets: Record<string, number>; own: Own[]; picks?: Record<string, string> };
 export type Reflection = { good: string; short: string; next: string };
-export const ownItem = (x: { id: string; name: string }): Item => ({ id: x.id, cat: 'own', en: x.name, bn: x.name, check: true, presets: [0, 0, 0] });
-export const planned = (plan?: Plan) => (plan ? [...ITEMS, ...plan.own.map(ownItem)].filter(x => plan.targets[x.id] > 0) : []);
+export const ownItem = (x: Own): Item => ({ id: x.id, cat: x.cat ?? 'own', en: x.en ?? x.name, bn: x.name, check: x.check ?? true, step: x.step, presets: [0, 0, 0] });
+// Everything a plan can hold, with the chosen book written beside its line.
+export const everything = (plan?: Plan) => [...ITEMS, ...(plan?.own ?? []).map(ownItem)].map(x => {
+  const book = plan?.picks?.[x.id]?.trim();
+  return book ? { ...x, en: `${x.en} · ${book}`, bn: `${x.bn} · ${book}` } : x;
+});
+export const planned = (plan?: Plan) => (plan ? everything(plan).filter(x => plan.targets[x.id] > 0) : []);
 
 // Where each deed is already recorded elsewhere in the app, that record is the one read and written.
 const DEED_IDS = ['tahajjud', 'duha', 'sadaqah'];

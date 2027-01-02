@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
-import { CATS, daysIn, Item, ITEMS, monthDays, ownItem, Plan, planned, Reflection, score, report, today as todayOf, write } from '../amal';
+import { CATS, daysIn, Item, everything, ITEMS, monthDays, Own, Plan, planned, Reflection, score, report, today as todayOf, write } from '../amal';
 import { offset, dayKey, useApp } from '../store';
-import { Bar, Card, Chip, Icon, Segments, T, Tap } from '../ui';
+import { Bar, Card, Chip, Icon, Segments, Select, T, Tap } from '../ui';
 import { useField } from './Worship';
+import { BN } from './Mushaf';
+import { AYAHS, SURAHS } from '../data';
+
+const HADITH: [string, string][] = [['Riyad as-Salihin', 'রিয়াদুস সালিহীন'], ['Forty Hadith (Nawawi)', 'ইমাম নববীর ৪০ হাদিস'], ['Sahih al-Bukhari', 'সহীহ বুখারী'], ['Sahih Muslim', 'সহীহ মুসলিম'], ['Sunan Abi Dawud', 'সুনান আবু দাউদ'], ['Jami at-Tirmidhi', 'জামে তিরমিযী']];
+const SEERAH: [string, string][] = [['The Sealed Nectar', 'আর-রাহীকুল মাখতূম'], ['Sirat Ibn Hisham', 'সীরাতে ইবনে হিশাম']];
 
 type Pane = 'today' | 'month' | 'plan' | 'self';
 // Set by the Home card when last month's result is tapped.
@@ -31,6 +36,13 @@ export default function Amal() {
       {(['light', 'medium', 'heavy'] as const).map((k, i) => <Chip key={k} grow label={t(k)} onPress={() => preset(i)} />)}
     </View>
   );
+  const surahs = SURAHS.map((s, i) => ({ id: String(i + 1), name: `${num(i + 1)}. ${bn ? BN[i] : s}` }));
+  // A surah to recite is ticked day by day; one to study is shared out ayah by ayah over the month.
+  const addSurah = (kind: 'tr' | 'mn', n: number) => {
+    const id = `${kind}${n}`, study = kind === 'mn';
+    const entry: Own = { id, cat: 'quran', check: !study, step: study ? 5 : 1, name: `${study ? 'অর্থ ও ব্যাখ্যা' : 'তিলাওয়াত'}: সূরা ${BN[n - 1]}`, en: `${study ? 'Meaning and tafsir' : 'Recite'}: ${SURAHS[n - 1]}` };
+    savePlan(p => ({ ...p, own: [...p.own.filter(o => o.id !== id), entry], targets: { ...p.targets, [id]: study ? AYAHS[n - 1] : 30 } }));
+  };
   const Step = ({ icon, label, onPress }: { icon: 'plus' | 'minus' | 'chevron-left' | 'chevron-right'; label: string; onPress: () => void }) => (
     <Tap label={label} onPress={onPress} style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={18} /></Tap>
   );
@@ -169,7 +181,30 @@ export default function Amal() {
             <T size={12} color={c.muted}>{t('planHow')}</T>
             {presets}
           </Card>
-          {grouped([...ITEMS, ...(plan?.own ?? []).map(ownItem)], (x, i) => {
+          <Card style={{ gap: 10 }}>
+            <T w="black">{t('whatToRead')}</T>
+            <Select label={t('reciteSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('tr', +v)} />
+            <Select label={t('meaningSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('mn', +v)} />
+            {([['hadith', 'hadithBook', HADITH, 30], ['seerah', 'seerahBook', SEERAH, 60], ['book', 'litBook', [], 60]] as const).map(([id, label, known, start]) => {
+              const value = plan?.picks?.[id] ?? '';
+              const choose = (v: string) => savePlan(p => ({ ...p, picks: { ...p.picks, [id]: v }, targets: { ...p.targets, [id]: p.targets[id] || (v.trim() ? start : 0) } }));
+              return (
+                <View key={id} style={{ gap: 6 }}>
+                  <T size={13} w="bold">{t(label)}</T>
+                  {known.length > 0 && (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {known.map(([en, b]) => {
+                        const text = bn ? b : en;
+                        return <Chip key={en} label={text} on={value === text} onPress={() => choose(value === text ? '' : text)} />;
+                      })}
+                    </View>
+                  )}
+                  <TextInput {...field} accessibilityLabel={t(label)} value={value} onChangeText={choose} placeholder={t('typeBook')} maxLength={60} />
+                </View>
+              );
+            })}
+          </Card>
+          {grouped(everything(plan), (x, i) => {
             const value = plan?.targets[x.id] ?? 0;
             const step = x.id === 'salah' || x.id === 'jamaat' ? 10 : x.cat === 'zikr' && !x.check ? 300 : x.step ? x.step * 6 : x.check ? 1 : 5;
             const set = (v: number) => savePlan(p => ({ ...p, targets: { ...p.targets, [x.id]: Math.max(0, v) } }));
@@ -179,6 +214,9 @@ export default function Amal() {
                 <Step icon="minus" label={`${name(x)} −`} onPress={() => set(value - step)} />
                 <T w="black" color={value ? c.green : c.muted} style={{ width: 44, textAlign: 'center' }}>{num(value)}</T>
                 <Step icon="plus" label={`${name(x)} +`} onPress={() => set(value + step)} />
+                {!!plan?.own.some(o => o.id === x.id) && (
+                  <Tap label={`${t('remove')} ${name(x)}`} onPress={() => savePlan(p => ({ ...p, own: p.own.filter(o => o.id !== x.id), targets: { ...p.targets, [x.id]: 0 } }))} style={{ width: 24, height: 34, alignItems: 'center', justifyContent: 'center' }}><Icon name="close" size={18} color={c.muted} /></Tap>
+                )}
               </View>
             );
           })}
