@@ -66,3 +66,13 @@ export function score(data: Data, date: string) {
   const asked = planned(plan).map(x => today(data, x, plan!.targets[x.id], date)).filter(x => x.goal > 0);
   return { done: asked.filter(x => x.met).length, of: asked.length };
 }
+
+// How much of a month's plan was carried out. A deed done beyond its target does not make up for another.
+export function report(data: Data, month: string) {
+  const plan = data.plans?.[month];
+  const rows = planned(plan).map(item => {
+    const sum = monthDays(data, month, item.id).reduce((a, b) => a + b, 0), target = plan!.targets[item.id];
+    return { item, sum, target, pct: Math.min(100, Math.floor((sum / target) * 100)) };
+  });
+  return { rows, pct: rows.length ? Math.round(rows.reduce((a, r) => a + r.pct, 0) / rows.length) : 0 };
+}

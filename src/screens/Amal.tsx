@@ -1,17 +1,21 @@
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
-import { CATS, daysIn, Item, ITEMS, monthDays, ownItem, Plan, planned, Reflection, score, today as todayOf, write } from '../amal';
+import { CATS, daysIn, Item, ITEMS, monthDays, ownItem, Plan, planned, Reflection, score, report, today as todayOf, write } from '../amal';
 import { offset, dayKey, useApp } from '../store';
 import { Bar, Card, Chip, Icon, Segments, T, Tap } from '../ui';
 import { useField } from './Worship';
 
 type Pane = 'today' | 'month' | 'plan' | 'self';
+// Set by the Home card when last month's result is tapped.
+let reportAsked = '';
 
 export default function Amal() {
   const { c, t, data, today, update, go } = useApp();
   const field = useField();
-  const [pane, setPane] = useState<Pane>('today');
+  const [pane, setPane] = useState<Pane>(() => (reportAsked ? 'month' : 'today'));
   const [own, setOwn] = useState('');
+  // The month being looked back on; empty means this one.
+  const [seen, setSeen] = useState(() => { const m = reportAsked; reportAsked = ''; return m; });
   const bn = data.lang === 'bn';
   const num = (n: number) => (bn ? n.toLocaleString('bn-BD', { useGrouping: false }) : String(n));
   const name = (x: Item) => (bn ? x.bn : x.en);
@@ -27,7 +31,7 @@ export default function Amal() {
       {(['light', 'medium', 'heavy'] as const).map((k, i) => <Chip key={k} grow label={t(k)} onPress={() => preset(i)} />)}
     </View>
   );
-  const Step = ({ icon, label, onPress }: { icon: 'plus' | 'minus'; label: string; onPress: () => void }) => (
+  const Step = ({ icon, label, onPress }: { icon: 'plus' | 'minus' | 'chevron-left' | 'chevron-right'; label: string; onPress: () => void }) => (
     <Tap label={label} onPress={onPress} style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={18} /></Tap>
   );
   const grouped = (list: Item[], row: (x: Item, i: number) => React.ReactNode) => Object.keys(CATS).map(cat => {
@@ -74,6 +78,14 @@ export default function Amal() {
   };
 
   const now = score(data, today);
+  const months = [...new Set([...Object.keys(data.plans ?? {}), month])].sort();
+  const view = seen || month;
+  const done = report(data, view);
+  const earlier = months[months.indexOf(view) - 1];
+  const before = earlier ? report(data, earlier).pct : undefined;
+  const ranked = [...done.rows].sort((a, b) => b.pct - a.pct), best = ranked[0], worst = ranked.length > 1 ? ranked[ranked.length - 1] : undefined;
+  const reflected = Object.entries(data.muhasaba ?? {}).filter(([d, r]) => d.startsWith(view) && (r.good || r.short || r.next)).length;
+  const titleOf = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', { month: 'long', year: 'numeric' });
   const note: Reflection = data.muhasaba?.[today] ?? { good: '', short: '', next: '' };
   const write_ = (k: keyof Reflection, v: string) => update(d => ({ ...d, muhasaba: { ...d.muhasaba, [today]: { ...note, [k]: v } } }));
   const past = Object.entries(data.muhasaba ?? {}).filter(([d, r]) => d !== today && (r.good || r.short || r.next)).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7);
@@ -86,7 +98,7 @@ export default function Amal() {
       </View>
       <Segments value={pane} options={[{ id: 'today', name: t('todayWord') }, { id: 'month', name: t('monthWord') }, { id: 'plan', name: t('planWord') }, { id: 'self', name: t('selfShort') }]} onChange={setPane} />
 
-      {(pane === 'today' || pane === 'month') && !items.length && (
+      {(pane === 'today' || (pane === 'month' && view === month)) && !items.length && (
         <Card style={{ gap: 10 }}>
           <T w="black">{t('noPlan')}</T>
           <T size={12} color={c.muted}>{t('noPlanHow')}</T>
@@ -109,24 +121,47 @@ export default function Amal() {
         </>
       )}
 
-      {pane === 'month' && items.length > 0 && grouped(items, (x, i) => {
-        const values = monthDays(data, month, x.id), sum = values.reduce((a, b) => a + b, 0), target = plan!.targets[x.id];
-        return (
-          <View key={x.id} style={{ gap: 5, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderColor: c.line }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6 }}>
-              <T w="bold" style={{ flex: 1 }}>{name(x)}</T>
-              <T size={12} w="black" color={sum >= target ? c.green : c.muted}>{num(sum)}/{num(target)}</T>
+      {pane === 'month' && (
+        <>
+          {months.length > 1 && (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Step icon="chevron-left" label={t('prevOne')} onPress={() => setSeen(months[Math.max(0, months.indexOf(view) - 1)])} />
+              <T w="black" style={{ flex: 1, textAlign: 'center' }}>{titleOf(view)}</T>
+              <Step icon="chevron-right" label={t('nextOne')} onPress={() => setSeen(months[Math.min(months.length - 1, months.indexOf(view) + 1)])} />
             </View>
-            {/* One square a day: full colour for a good share, light for something, empty for nothing. */}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
-              {values.map((v, d) => {
-                const share = x.check ? 1 : Math.min(x.cap ?? Infinity, Math.ceil(target / daysIn(month)));
-                return <View key={d} style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: v >= share ? c.green : v > 0 ? c.gold : c.soft, borderWidth: d + 1 === dayNo ? 1 : 0, borderColor: c.text }} />;
-              })}
-            </View>
-          </View>
-        );
-      })}
+          )}
+          {done.rows.length > 0 && (
+            <Card style={{ gap: 8, borderColor: c.green }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <T w="black" style={{ flex: 1 }}>{t(view < month ? 'monthResult' : 'soFar')}</T>
+                <T size={30} w="black" color={c.green} style={{ lineHeight: 40 }}>{num(done.pct)}%</T>
+              </View>
+              <Bar value={done.pct} max={100} />
+              <T size={12} color={c.muted}>{t('goalsMet')}: {num(done.rows.filter(r => r.pct === 100).length)}/{num(done.rows.length)}{before !== undefined ? ` · ${t('monthBefore')}: ${num(before)}%` : ''} · {t('selfDays')}: {num(reflected)}</T>
+              {view < month && !!best && best.pct > 0 && <T size={13}>✓ {t('bestDeed')}: {name(best.item)} ({num(best.pct)}%)</T>}
+              {view < month && !!worst && worst.pct < 100 && <T size={13} color={c.goldText}>△ {t('weakDeed')}: {name(worst.item)} ({num(worst.pct)}%)</T>}
+            </Card>
+          )}
+          {grouped(done.rows.map(r => r.item), (x, i) => {
+            const r = done.rows.find(y => y.item.id === x.id)!, values = monthDays(data, view, x.id);
+            return (
+              <View key={x.id} style={{ gap: 5, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderColor: c.line }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6 }}>
+                  <T w="bold" style={{ flex: 1 }}>{name(x)}</T>
+                  <T size={12} w="black" color={r.pct === 100 ? c.green : c.muted}>{num(r.sum)}/{num(r.target)} · {num(r.pct)}%</T>
+                </View>
+                {/* One square a day: full colour for a good share, light for something, empty for nothing. */}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
+                  {values.map((v, d) => {
+                    const share = x.check ? 1 : Math.min(x.cap ?? Infinity, Math.ceil(r.target / daysIn(view)));
+                    return <View key={d} style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: v >= share ? c.green : v > 0 ? c.gold : c.soft, borderWidth: view === month && d + 1 === dayNo ? 1 : 0, borderColor: c.text }} />;
+                  })}
+                </View>
+              </View>
+            );
+          })}
+        </>
+      )}
 
       {pane === 'plan' && (
         <>
@@ -191,7 +226,21 @@ export function AmalCard() {
   const now = score(data, today);
   const resolve = data.muhasaba?.[dayKey(offset(-1))]?.next;
   const num = (n: number) => (data.lang === 'bn' ? n.toLocaleString('bn-BD') : String(n));
+  // For the first week of a month, last month's result is put forward.
+  const d = new Date(`${today}T12:00:00`), prev = dayKey(new Date(d.getFullYear(), d.getMonth() - 1, 15)).slice(0, 7);
+  const result = d.getDate() <= 7 && data.plans?.[prev] ? report(data, prev) : null;
   return (
+    <View style={{ gap: 12 }}>
+    {result && result.rows.length > 0 && (
+      <Tap label={t('monthResult')} onPress={() => { reportAsked = prev; go('amal'); }}>
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderColor: c.gold }}>
+          <Icon name="flag-checkered" size={24} color={c.gold} />
+          <T w="black" style={{ flex: 1 }}>{t('lastMonthResult')}</T>
+          <T w="black" color={c.green}>{num(result.pct)}%</T>
+          <Icon name="chevron-right" size={18} color={c.muted} />
+        </Card>
+      </Tap>
+    )}
     <Tap label={t('amalTracker')} onPress={() => go('amal')}>
       <Card style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -204,5 +253,6 @@ export function AmalCard() {
         {!!resolve && <T size={12} color={c.muted} numberOfLines={2}>→ {resolve}</T>}
       </Card>
     </Tap>
+    </View>
   );
 }
