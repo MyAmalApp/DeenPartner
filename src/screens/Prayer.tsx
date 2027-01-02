@@ -17,7 +17,7 @@ const ICONS: IconName[] = ['weather-sunset-up', 'white-balance-sunny', 'weather-
 const BAD: Period[] = ['sunrise', 'noon', 'sunset'];
 
 export default function Prayer({ header, top, children }: { header: ReactNode; top: number; children?: ReactNode }) {
-  const { c, t, data, day, update, updateDay, go } = useApp();
+  const { c, t, data, day, update, updateDay } = useApp();
   const field = useField();
   const [now, setNow] = useState(() => new Date());
   const [panel, setPanel] = useState(false);
@@ -147,12 +147,6 @@ export default function Prayer({ header, top, children }: { header: ReactNode; t
                     {on && x.prayer && !done && <T size={11} w="bold" color={c.goldText}>{t('tapCircle')}</T>}
                   </View>
                   {!!x.note && <T size={11} color={c.muted}>{x.note}</T>}
-                  {on && (
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                      <Chip label={t('zikr')} onPress={() => go('worship', 'zikr')} />
-                      <Chip label={t('quran')} onPress={() => go('mushaf')} />
-                    </View>
-                  )}
                 </View>
               </View>
             );
