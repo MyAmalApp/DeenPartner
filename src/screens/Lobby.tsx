@@ -7,12 +7,13 @@ import { HIFZ } from '../quran/source';
 import { Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, Segments, Select, T, Tap } from '../ui';
 import HifzPage, { PARA_PAGE } from './HifzPage';
+import HifzRecord from './HifzRecord';
 import { BN } from './Mushaf';
 import { useField } from './Worship';
 
 type Lobby = { kind: 'p' | 's'; num: number };
 // null is the card on the Competition screen.
-export type View_ = null | 'pick' | Lobby;
+export type View_ = null | 'pick' | 'journey' | Lobby;
 export type { View_ as View };
 
 type Mine = (Lobby & { done: number }) | null;
@@ -26,7 +27,7 @@ const pagesOf = ({ kind, num }: Lobby) => {
 };
 
 export default function HifzLobby({ view, setView }: { view: View_; setView: (v: View_) => void }) {
-  const { c, t, data, update, today, onBack, go } = useApp();
+  const { c, t, data, update, today, onBack } = useApp();
   const toTop = useContext(Top);
   const field = useField();
   const [mine, setMine] = useState<Mine>(null);
@@ -47,7 +48,7 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
     const m = (e as Error).message;
     setError(m === 'HIFZ_ONE' ? t('lobbyOne') : /hifz_/.test(m) ? t('lobbySql') : m);
   };
-  const lobby = view && view !== 'pick' ? view : null;
+  const lobby = view && typeof view === 'object' ? view : null;
   const load = async () => {
     if (!(await hasSession())) return;
     setMine(await rpc<Mine>('hifz_mine'));
@@ -103,13 +104,14 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
         </>
       ) : <T size={12} color={c.muted}>{t('lobbyHow')}</T>}
       <Chip label={t('lobbyChoose')} on={!mine} onPress={() => setView('pick')} />
-      <Chip label={`${t('myHifz')} →`} onPress={() => go('worship', 'quran')} />
+      <Chip label={`${t('myHifz')} →`} onPress={() => setView('journey')} />
       {note}
     </Card>
   );
 
   const people = (x: Lobby) => counts[`${x.kind}${x.num}`] ?? 0;
   const joined = (x: Lobby) => mine?.kind === x.kind && mine.num === x.num;
+  if (view === 'journey') return <HifzRecord />;
   if (!lobby) {
     const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
     const typed = find.trim();

@@ -7,6 +7,7 @@ import HifzPage, { PARA_PAGE, surahPage } from './HifzPage';
 import { MEANINGS } from '../quran/meaning';
 import { End, Follow, Top, useApp } from '../store';
 import { Bar, Card, Chip, Icon, IconName, Segments, T, Tap } from '../ui';
+import HifzRecord from './HifzRecord';
 import { QuranRecord, useField } from './Worship';
 
 // The design of the reading section. No Quran text is in the app yet.
@@ -220,6 +221,7 @@ export default function Mushaf() {
   const [big, setBig] = useState(false);
   const [record, setRecord] = useState(section === 'quran');
   useEffect(() => setRecord(section === 'quran'), [section]);
+  const [journey, setJourney] = useState(false);
   const [learning, setLearning] = useState(true);
   const [lesson, setLesson] = useState<number | null>(null);
   const [letter, setLetter] = useState<number | null>(null);
@@ -350,11 +352,11 @@ export default function Mushaf() {
   return (
     <View style={{ gap: 10 }}>
       <T size={26} w="black">{t('quran')}</T>
-      <Segments value={record ? 'record' : saved.version} options={[{ id: 'hifz', name: t('hifzShort') }, { id: 'noorani', name: t('nooraniShort') }, { id: 'record', name: t('recordShort') }]} onChange={x => { setRecord(x === 'record'); if (x !== 'record') set({ version: x }); }} />
-      {!record && saved.version === 'noorani' && (
+      <Segments value={journey ? 'journey' : record ? 'record' : saved.version} options={[{ id: 'hifz', name: t('hifzShort') }, { id: 'noorani', name: t('nooraniShort') }, { id: 'journey', name: t('journeyShort') }, { id: 'record', name: t('recordShort') }]} onChange={x => { setRecord(x === 'record'); setJourney(x === 'journey'); if (x === 'hifz' || x === 'noorani') set({ version: x }); }} />
+      {!record && !journey && saved.version === 'noorani' && (
         <Segments value={learning ? 'learn' : 'read'} options={[{ id: 'learn', name: t('learnWord') }, { id: 'read', name: t('readShort') }]} onChange={x => setLearning(x === 'learn')} />
       )}
-      {record ? <QuranRecord /> : saved.version === 'noorani' && learning ? (
+      {journey ? <HifzRecord /> : record ? <QuranRecord /> : saved.version === 'noorani' && learning ? (
         <>
           <View style={{ gap: 6 }}>
             <T size={12} w="bold" color={c.muted}>{num(passed.length)}/{num(LESSONS.length)} {t('lessonsLearnt')}</T>

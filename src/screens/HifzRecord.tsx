@@ -3,7 +3,7 @@ import { TextInput, View } from 'react-native';
 import { AYAHS, SURAHS } from '../data';
 import { HIFZ } from '../quran/source';
 import { useApp } from '../store';
-import { Bar, Card, Chip, Icon, Select, T, Tap } from '../ui';
+import { Bar, Card, Chip, Icon, Segments, Select, T, Tap } from '../ui';
 import { PARA_PAGE } from './HifzPage';
 import { BN } from './Mushaf';
 import { useField } from './Worship';
@@ -17,6 +17,8 @@ export default function HifzRecord() {
   const [pick, setPick] = useState('');
   const [upTo, setUpTo] = useState('');
   const [para, setPara] = useState(0);
+  const [tab, setTab] = useState<'surah' | 'para' | 'month'>('surah');
+  const [adding, setAdding] = useState(false);
   if (!HIFZ) return null;
   const saved = data.mushaf ?? { version: 'hifz' as const, marks: [] as string[] };
   const pages = saved.memorised ?? {};
@@ -44,7 +46,7 @@ export default function HifzRecord() {
   const started = inSurah.map((have, i) => ({ n: i + 1, have })).filter(x => x.have > 0);
 
   const digits = (v: string) => +v.replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '');
-  const edit = (n: number, have: number) => { setPick(String(n)); setUpTo(String(saved.surahs?.[n] ?? have)); };
+  const edit = (n: number, have: number) => { setAdding(true); setPick(String(n)); setUpTo(String(saved.surahs?.[n] ?? have)); };
   const save = () => {
     const n = +pick, last = Math.min(AYAHS[n - 1], digits(upTo));
     update(d => {
@@ -53,7 +55,7 @@ export default function HifzRecord() {
       if (last) surahs[n] = last; else delete surahs[n];
       return { ...d, mushaf: { ...m, surahs }, hifz: { ...d.hifz, surah: old } };
     });
-    setPick(''); setUpTo('');
+    setPick(''); setUpTo(''); setAdding(false);
   };
   const wholePara = (n: number, on: boolean) => {
     update(d => {
@@ -71,6 +73,7 @@ export default function HifzRecord() {
       <T size={11} w="bold" color={c.muted}>{label}</T>
     </View>
   );
+  const full = started.filter(x => x.have === AYAHS[x.n - 1]), partial = started.filter(x => x.have < AYAHS[x.n - 1]);
   const months = Object.entries(saved.months ?? {}).sort((a, b) => b[0].localeCompare(a[0]));
   return (
     <View style={{ gap: 12 }}>
@@ -85,57 +88,66 @@ export default function HifzRecord() {
         <T size={11} color={c.muted}>{t('onThisPhone')}</T>
       </Card>
 
-      <Card style={{ gap: 10 }}>
-        <T w="black">{t('paraWord')}</T>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {inPara.map((pct, i) => (
-            <Tap key={i} label={`${t('paraWord')} ${i + 1}`} accessibilityState={{ selected: para === i + 1 }} onPress={() => setPara(para === i + 1 ? 0 : i + 1)} style={{ flexBasis: '15%', flexGrow: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: pct === 100 ? c.green : pct ? c.soft : c.card, borderWidth: para === i + 1 ? 2 : 1, borderColor: para === i + 1 ? c.gold : c.line }}>
-              <T w="black" color={pct === 100 ? c.onGreen : c.green}>{num(i + 1)}</T>
-              {pct > 0 && pct < 100 && <T size={9} w="bold" color={c.goldText}>{num(pct)}%</T>}
-            </Tap>
-          ))}
-        </View>
-        {para > 0 && (
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Chip grow on label={`${t('paraWord')} ${num(para)}: ${t('allMemorised')}`} onPress={() => wholePara(para, true)} />
-            <Chip grow label={t('remove')} onPress={() => wholePara(para, false)} />
+      <Segments value={tab} options={[{ id: 'surah', name: t('surahWord') }, { id: 'para', name: t('paraWord') }, { id: 'month', name: t('monthlyShort') }]} onChange={setTab} />
+
+      {tab === 'para' && (
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {inPara.map((pct, i) => (
+              <Tap key={i} label={`${t('paraWord')} ${i + 1}`} accessibilityState={{ selected: para === i + 1 }} onPress={() => setPara(para === i + 1 ? 0 : i + 1)} style={{ flexBasis: '15%', flexGrow: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: pct === 100 ? c.green : pct ? c.soft : c.card, borderWidth: para === i + 1 ? 2 : 1, borderColor: para === i + 1 ? c.gold : c.line }}>
+                <T w="black" color={pct === 100 ? c.onGreen : c.green}>{num(i + 1)}</T>
+                {pct > 0 && pct < 100 && <T size={9} w="bold" color={c.goldText}>{num(pct)}%</T>}
+              </Tap>
+            ))}
           </View>
-        )}
-      </Card>
-
-      <Card style={{ gap: 10 }}>
-        <T w="black">{t('surahWord')}</T>
-        <Select label={t('addSurah')} value={pick} placeholder="—" search={t('findWord')} anywhere options={SURAHS.map((_, i) => ({ id: String(i + 1), name: `${num(i + 1)}. ${surah(i + 1)}` }))}
-          onChange={v => { setPick(v); setUpTo(String(inSurah[+v - 1] || AYAHS[+v - 1])); }} />
-        {!!pick && (
-          <>
-            <T size={12} color={c.muted}>{t('lobbyUpTo')} (0-{num(AYAHS[+pick - 1])})</T>
-            <TextInput {...field} accessibilityLabel={t('lobbyUpTo')} value={upTo} onChangeText={setUpTo} keyboardType="number-pad" />
-            <Chip label={t('saveName')} on onPress={save} />
-          </>
-        )}
-        {/* Surahs still being learnt get a bar; finished ones sit together as small names. */}
-        {started.filter(x => x.have < AYAHS[x.n - 1]).map(x => (
-          <Tap key={x.n} label={surah(x.n)} onPress={() => edit(x.n, x.have)} style={{ gap: 4 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <T w="bold">{surah(x.n)}</T>
-              <T size={12} w="bold" color={c.muted}>{num(x.have)}/{num(AYAHS[x.n - 1])}</T>
+          {para > 0 && (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Chip grow on label={`${t('paraWord')} ${num(para)}: ${t('allMemorised')}`} onPress={() => wholePara(para, true)} />
+              <Chip grow label={t('remove')} onPress={() => wholePara(para, false)} />
             </View>
-            <Bar value={x.have} max={AYAHS[x.n - 1]} />
-          </Tap>
-        ))}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {started.filter(x => x.have === AYAHS[x.n - 1]).map(x => (
-            <Tap key={x.n} label={surah(x.n)} onPress={() => edit(x.n, x.have)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: c.soft }}>
-              <T size={12} w="bold" color={c.green}>✓ {surah(x.n)}</T>
-            </Tap>
-          ))}
-        </View>
-      </Card>
+          )}
+        </Card>
+      )}
 
-      {months.length > 0 && (
+      {tab === 'surah' && (
+        <>
+          <Chip label={`+ ${t('addMemorised')}`} on={adding} onPress={() => { setAdding(!adding); setPick(''); }} />
+          {adding && (
+            <Card style={{ gap: 10 }}>
+              <Select label={t('surahWord')} value={pick} placeholder="—" search={t('findWord')} anywhere options={SURAHS.map((_, i) => ({ id: String(i + 1), name: `${num(i + 1)}. ${surah(i + 1)}` }))}
+                onChange={v => { setPick(v); setUpTo(String(inSurah[+v - 1] || AYAHS[+v - 1])); }} />
+              {!!pick && (
+                <>
+                  <T size={12} color={c.muted}>{t('lobbyUpTo')} (0-{num(AYAHS[+pick - 1])})</T>
+                  <TextInput {...field} accessibilityLabel={t('lobbyUpTo')} value={upTo} onChangeText={setUpTo} keyboardType="number-pad" />
+                  <Chip label={t('saveName')} on onPress={save} />
+                </>
+              )}
+            </Card>
+          )}
+          {([['memorisedSurahs', full], ['learningSurahs', partial]] as const).map(([heading, list]) => (heading === 'memorisedSurahs' || list.length > 0) && (
+            <Card key={heading} style={{ gap: 0, paddingVertical: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 6 }}>
+                <T w="black">{t(heading)}</T>
+                <T w="black" color={c.green}>{num(list.length)}</T>
+              </View>
+              {!list.length && <T size={12} color={c.muted}>{t('noneYet')}</T>}
+              {list.map(x => (
+                <Tap key={x.n} label={surah(x.n)} onPress={() => edit(x.n, x.have)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderTopWidth: 1, borderColor: c.line }}>
+                  <T w="black" color={c.gold} style={{ width: 30 }}>{num(x.n)}</T>
+                  <T w="bold" numberOfLines={1} style={{ flex: 1 }}>{surah(x.n)}</T>
+                  <T size={12} color={c.muted}>{heading === 'memorisedSurahs' ? `${num(x.have)} ${t('uAyahs')}` : `${num(x.have)}/${num(AYAHS[x.n - 1])}`}</T>
+                  {heading === 'memorisedSurahs' ? <Icon name="check-circle" size={18} /> : <View style={{ width: 44 }}><Bar value={x.have} max={AYAHS[x.n - 1]} /></View>}
+                </Tap>
+              ))}
+            </Card>
+          ))}
+        </>
+      )}
+
+      {tab === 'month' && (
         <Card style={{ gap: 8 }}>
-          <T w="black">{t('pastMonths')}</T>
+          {!months.length && <T size={12} color={c.muted}>{t('noneYet')}</T>}
           {months.map(([month, m]) => (
             <View key={month} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
               <T size={13} style={{ flex: 1 }}>{new Date(`${month}-01T00:00:00`).toLocaleDateString(bangla ? 'bn-BD' : 'en-GB', { month: 'short', year: 'numeric' })} · {m.kind === 'p' ? `${t('paraWord')} ${num(m.num)}` : surah(m.num)}</T>
