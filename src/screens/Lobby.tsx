@@ -5,7 +5,7 @@ import { useRecitation } from '../audio';
 import { AYAHS, SURAHS } from '../data';
 import { HIFZ } from '../quran/source';
 import { Top, useApp } from '../store';
-import { Bar, Card, Chip, Icon, Segments, T, Tap } from '../ui';
+import { Bar, Card, Chip, Icon, Segments, Select, T, Tap } from '../ui';
 import HifzPage, { PARA_PAGE } from './HifzPage';
 import { BN } from './Mushaf';
 import { useField } from './Worship';
@@ -34,7 +34,7 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
   const [members, setMembers] = useState<Member[]>([]);
   const [tab, setTab] = useState<'p' | 's'>('p');
   const [find, setFind] = useState('');
-  const [pane, setPane] = useState<'read' | 'all'>('read');
+  const [pane, setPane] = useState<'all' | 'read'>('all');
   const [error, setError] = useState('');
   const bangla = data.lang === 'bn';
   const num = (n: number) => (bangla ? n.toLocaleString('bn-BD', { useGrouping: false }) : String(n));
@@ -55,7 +55,7 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
     setCounts(Object.fromEntries(rows.map(x => [`${x.kind}${x.num}`, Number(x.members)])));
     if (lobby) setMembers(await rpc<Member[]>('hifz_lobby', { p_kind: lobby.kind, p_num: lobby.num }));
   };
-  useEffect(() => { setError(''); setMembers([]); load().catch(fail); if (view) toTop(); }, [view]);
+  useEffect(() => { setError(''); setMembers([]); setPane('all'); load().catch(fail); if (view) toTop(); }, [view]);
   useEffect(() => {
     if (!view) return;
     onBack.current = () => { setView(lobby ? 'pick' : null); return true; };
@@ -144,31 +144,54 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
     );
   }
 
+  const me = members.find(m => m.is_me);
   return (
     <View style={{ gap: 12 }}>
-      {head(title(lobby), `${month} · ${num(people(lobby))} ${t('lobbyMembers')}`)}
+      {head(title(lobby), month)}
       {note}
-      {here ? <MyProgress lobby={lobby} done={mine!.done} total={total(lobby)} pages={pagesOf(lobby)} num={num} send={done => act(() => rpc('hifz_progress', { p_done: done }))} />
-        : mine ? <Card><T color={c.muted}>{t('lobbyOne')}</T><Chip label={`${t('lobbyOpen')}: ${title(mine)}`} onPress={() => setView({ kind: mine.kind, num: mine.num })} /></Card>
-        : <Chip label={t('lobbyJoin')} on onPress={join} />}
-      <Segments value={pane} options={[{ id: 'read', name: t('lobbyRead') }, { id: 'all', name: t('lobbyList') }]} onChange={setPane} />
+      {!here && (mine ? <Card style={{ gap: 8 }}><T color={c.muted}>{t('lobbyOne')}</T><Chip label={`${t('lobbyOpen')}: ${title(mine)}`} onPress={() => setView({ kind: mine.kind, num: mine.num })} /></Card>
+        : <Chip label={t('lobbyJoin')} on onPress={join} />)}
+      <Segments value={pane} options={[{ id: 'all', name: t('competitorsWord') }, { id: 'read', name: t('memoriseWord') }]} onChange={setPane} />
       {/* Kept while the list is shown, so the page and the recitation stay where they were. */}
-      <View style={{ display: pane === 'read' ? 'flex' : 'none' }}><LobbyPages key={`${lobby.kind}${lobby.num}`} lobby={lobby} pages={pagesOf(lobby)} num={num} surah={surah} /></View>
-      {pane === 'all' && <Card style={{ gap: 10 }}>
-        {!members.length && <T size={12} color={c.muted}>{t('lobbyNone')}</T>}
-        {members.map(m => (
-          <View key={m.user_id} style={{ gap: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <T w="black" color={c.gold} style={{ width: 28 }}>{num(Number(m.place))}</T>
-              <T w={m.is_me ? 'black' : 'bold'} numberOfLines={1} color={m.is_me ? c.green : undefined} style={{ flex: 1 }}>{m.name}</T>
-              {m.finished && <Icon name="check-decagram" size={18} color={c.gold} />}
-              <T size={12} w="bold" color={c.muted}>{m.finished ? t('lobbyDone') : `${num(m.done)}/${num(total(lobby))}`}</T>
-            </View>
-            <Bar value={m.done} max={total(lobby)} />
+      <View style={{ display: pane === 'read' ? 'flex' : 'none', gap: 12 }}>
+        <LobbyPages key={`${lobby.kind}${lobby.num}`} lobby={lobby} pages={pagesOf(lobby)} num={num} surah={surah} />
+        {here && <MyProgress lobby={lobby} done={mine!.done} total={total(lobby)} pages={pagesOf(lobby)} num={num} send={done => act(() => rpc('hifz_progress', { p_done: done }))} />}
+      </View>
+      {pane === 'all' && (
+        <>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {[[t('peopleWord'), num(people(lobby))], [t('lobbyDone'), num(members.filter(m => m.finished).length)], [t('myPlace'), me ? num(Number(me.place)) : '—']].map(([label, value]) => (
+              <Card key={label} style={{ flex: 1, alignItems: 'center', gap: 2, paddingVertical: 10, paddingHorizontal: 4 }}>
+                <T size={22} w="black" color={c.green}>{value}</T>
+                <T size={11} w="bold" color={c.muted} numberOfLines={1}>{label}</T>
+              </Card>
+            ))}
           </View>
-        ))}
-      </Card>}
-      {here && pane === 'all' && <Leave onLeave={() => act(() => rpc('hifz_leave'))} />}
+          <Card style={{ paddingVertical: 4, gap: 0 }}>
+            {!members.length && <T size={12} color={c.muted} style={{ textAlign: 'center', paddingVertical: 16 }}>{t('lobbyNone')}</T>}
+            {members.map((m, i) => {
+              const medal = m.done > 0 ? ['#B8902F', '#8E999F', '#A86F42'][Number(m.place) - 1] : undefined;
+              return (
+                <View key={m.user_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: i === members.length - 1 ? 0 : 1, borderColor: c.line }}>
+                  <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: medal ?? c.soft }}>
+                    <T size={13} w="black" color={medal ? '#FFFFFF' : c.green}>{num(Number(m.place))}</T>
+                  </View>
+                  <View style={{ flex: 1, gap: 5 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <T w={m.is_me ? 'black' : 'bold'} numberOfLines={1} color={m.is_me ? c.green : undefined} style={{ flex: 1 }}>{m.name}</T>
+                      {m.finished && <Icon name="check-decagram" size={16} color={c.gold} />}
+                      <T size={13} w="black">{num(Math.round((m.done / total(lobby)) * 100))}%</T>
+                    </View>
+                    <Bar value={m.done} max={total(lobby)} />
+                    <T size={11} color={c.muted}>{num(m.done)}/{num(total(lobby))} {unit(lobby)}</T>
+                  </View>
+                </View>
+              );
+            })}
+          </Card>
+          {here && <Leave onLeave={() => act(() => rpc('hifz_leave'))} />}
+        </>
+      )}
     </View>
   );
 }
@@ -211,8 +234,22 @@ function LobbyPages({ lobby, pages, num, surah }: { lobby: Lobby; pages: number[
   const { c, t, data, update, today } = useApp();
   const [at, setAt] = useState(0);
   const [hidden, setHidden] = useState(false);
+  // The chosen stretch of ayahs, by place in this lobby's list; without one, the open page is recited.
+  const [range, setRange] = useState<[number, number] | null>(null);
   const sound = useRecitation();
-  useEffect(() => () => sound.stop(), [at]);
+  // A surah's lobby leaves out its neighbours on the same page.
+  const ours = (x: number[]) => lobby.kind === 'p' || x[0] === lobby.num;
+  const list: { ayah: [number, number]; at: number }[] = [];
+  pages.forEach((p, i) => HIFZ?.ayahs[p - 1].forEach(x => {
+    if (ours(x) && !list.some(y => y.ayah[0] === x[0] && y.ayah[1] === x[1])) list.push({ ayah: [x[0], x[1]], at: i });
+  }));
+  // The page turns with the recitation.
+  const heardNow = sound.now ? `${sound.now.ayah[0]}:${sound.now.ayah[1]}` : '';
+  useEffect(() => {
+    const found = list.find(x => x.ayah.join(':') === heardNow);
+    if (found) setAt(found.at);
+  }, [heardNow]);
+  const turn = (i: number) => { sound.stop(); setRange(null); setAt(i); };
   if (!HIFZ || !pages.length) return null;
   const sheet = pages[at];
   const memorised = data.mushaf?.memorised ?? {};
@@ -226,14 +263,28 @@ function LobbyPages({ lobby, pages, num, surah }: { lobby: Lobby; pages: number[
       <Icon name={icon} size={24} color={on ? c.gold : c.green} />
     </Tap>
   );
-  // A surah's recitation leaves out its neighbours on the same page.
-  const heard = HIFZ.ayahs[sheet - 1].filter(x => lobby.kind === 'p' || x[0] === lobby.num);
+  const heard = range ? list.slice(range[0], range[1] + 1).map(x => x.ayah) : HIFZ.ayahs[sheet - 1].filter(ours) as [number, number][];
+  const ayahName = ([s, a]: [number, number]) => (lobby.kind === 'p' ? `${surah(s)} · ${num(a)}` : `${t('ayah')} ${num(a)}`);
+  const choices = list.map((x, i) => ({ id: String(i), name: ayahName(x.ayah) }));
+  const from = (v: string) => {
+    const i = +v, page = list[i].at;
+    let last = i;
+    while (list[last + 1]?.at === page) last++;
+    sound.stop(); setAt(page); setRange([i, range && range[1] >= i && list[range[1]].at >= page ? range[1] : last]);
+  };
+  const to = (v: string) => {
+    const i = +v, first = range && range[0] <= i ? range[0] : i;
+    sound.stop(); setAt(list[first].at); setRange([first, i]);
+  };
   return (
     <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <T size={12} color={c.muted}>{t('page')} {num(sheet)}</T>
-        <T size={12} color={c.muted}>{num(at + 1)}/{num(pages.length)}</T>
-      </View>
+      <Card style={{ gap: 10 }}>
+        <Select label={`${t('wholePage')} (${num(at + 1)}/${num(pages.length)})`} value={String(at)} options={pages.map((p, i) => ({ id: String(i), name: `${t('wholePage')} ${num(p)}` }))} onChange={v => turn(+v)} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Select label={t('fromAyah')} value={range ? String(range[0]) : ''} placeholder="—" options={choices} onChange={from} search={t('findWord')} anywhere />
+          <Select label={t('toAyah')} value={range ? String(range[1]) : ''} placeholder="—" options={choices} onChange={to} search={t('findWord')} anywhere />
+        </View>
+      </Card>
       <View style={{ backgroundColor: '#FFFBEF', borderRadius: 8, borderWidth: 2, borderColor: '#B89B4F', padding: 5 }}>
         <View style={{ borderWidth: 1, borderColor: '#B89B4F', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 10 }}>
           <HifzPage n={sheet} ink="#14241D" rule="#E4D9B8" big={false} surah={surah} hidden={hidden} reveal={t('showLine')} />
@@ -241,13 +292,13 @@ function LobbyPages({ lobby, pages, num, surah }: { lobby: Lobby; pages: number[
       </View>
       {sound.bar(true)}
       <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 18, borderWidth: 1, borderColor: c.line }}>
-        <Tool icon="chevron-left" label={t('prevOne')} off={!at} onPress={() => setAt(at - 1)} />
+        <Tool icon="chevron-left" label={t('prevOne')} off={!at} onPress={() => turn(at - 1)} />
         <Tool icon={hidden ? 'eye-outline' : 'eye-off-outline'} label={t(hidden ? 'showText' : 'hideText')} on={hidden} onPress={() => setHidden(!hidden)} />
         {sound.loopAyah}
         <Tool icon={sound.now ? 'stop-circle' : 'play-circle'} label={sound.now ? t('stopWord') : t('playWord')} on={!!sound.now} onPress={() => (sound.now ? sound.stop() : sound.play(heard))} />
         {sound.loopPage}
         <Tool icon={memorised[sheet] ? 'check-circle' : 'check-circle-outline'} label={t('memorisedWord')} on={!!memorised[sheet]} onPress={mark} />
-        <Tool icon="chevron-right" label={t('nextOne')} off={at >= pages.length - 1} onPress={() => setAt(at + 1)} />
+        <Tool icon="chevron-right" label={t('nextOne')} off={at >= pages.length - 1} onPress={() => turn(at + 1)} />
       </View>
     </View>
   );
