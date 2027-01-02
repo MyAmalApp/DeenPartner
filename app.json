@@ -16,7 +16,10 @@
         "foregroundImage": "./assets/adaptive.png",
         "backgroundColor": "#0F5C46"
       },
-      "versionCode": 8
+      "versionCode": 8,
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "plugins": [
       "expo-status-bar",
@@ -35,6 +38,12 @@
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "DeenPartner uses your location once to work out prayer times. It stays on your phone."
         }
       ]
     ],

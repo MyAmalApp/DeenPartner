@@ -1,3 +1,4 @@
+import type { PrayerPrefs } from './prayer';
 import type { useInbox } from './inbox';
 import type { Who } from './auth';
 import { record, Week } from './friday';
@@ -11,7 +12,7 @@ import type { Colors } from './theme';
 
 export type Task = { id: string; title: string; time?: string };
 export type Day = { counts: Record<string, number>; log: { id: string; n: number }[]; prayers: string[]; tasks: Task[]; done: string[]; note: string; pages: number; ayahs: number; nafl: number; fast: boolean; deeds: string[]; read?: string[] };
-export type Data = { lang: Lang; dark: boolean; targets: Record<string, number>; quran: { surah: number; ayah: number }; routines: Task[]; name: string; photo?: string; mushaf?: { version: 'hifz' | 'noorani'; last?: string; marks: string[]; lessons?: number[]; memorised?: Record<string, string>; surahs?: Record<string, number>; months?: Record<string, { kind: 'p' | 's'; num: number; done: number; total: number }>; meaning?: string; reciter?: string; each?: number; loop?: number }; place?: { country: string; district: string }; hidden?: string[]; friends: Friend[]; hifz: { surah: Record<string, number>; juz: Record<string, number> }; days: Record<string, Day>; friday?: Record<string, Week> };
+export type Data = { lang: Lang; dark: boolean; targets: Record<string, number>; quran: { surah: number; ayah: number }; routines: Task[]; name: string; photo?: string; mushaf?: { version: 'hifz' | 'noorani'; last?: string; marks: string[]; lessons?: number[]; memorised?: Record<string, string>; surahs?: Record<string, number>; months?: Record<string, { kind: 'p' | 's'; num: number; done: number; total: number }>; meaning?: string; reciter?: string; each?: number; loop?: number }; place?: { country: string; district: string }; hidden?: string[]; prayer?: PrayerPrefs; friends: Friend[]; hifz: { surah: Record<string, number>; juz: Record<string, number> }; days: Record<string, Day>; friday?: Record<string, Week> };
 export type Tab = 'home' | 'worship' | 'planner' | 'community' | 'profile' | 'deeds' | 'board' | 'friday' | 'mushaf';
 export type Worship = 'istighfar' | 'durood' | 'zikr' | 'quran' | 'salah';
 
