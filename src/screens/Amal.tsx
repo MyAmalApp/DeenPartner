@@ -11,6 +11,18 @@ const HADITH: [string, string][] = [['Riyad as-Salihin', 'রিয়াদু�
 const SEERAH: [string, string][] = [['The Sealed Nectar', 'আর-রাহীকুল মাখতূম'], ['Sirat Ibn Hisham', 'সীরাতে ইবনে হিশাম']];
 // Kinds of reading rather than particular authors, since people follow different ones.
 const LITERATURE: [string, string][] = [['Aqidah', 'আকীদা'], ['Fiqh and rulings', 'ফিকহ ও মাসায়েল'], ['Purification of the heart', 'আত্মশুদ্ধি'], ['Lives of the Companions', 'সাহাবীদের জীবনী'], ['Islamic history', 'ইসলামের ইতিহাস'], ['Family and character', 'পরিবার ও আখলাক']];
+// The plan is laid out by subject, each holding what to read and how much.
+const PLAN: [string, [string, string], (x: Item) => boolean][] = [
+  ['namaz', ['Prayer', 'নামাজ'], x => x.cat === 'namaz'],
+  ['quran', ['Quran', 'কুরআন'], x => x.cat === 'quran'],
+  ['hadith', ['Hadith', 'হাদিস'], x => x.id === 'hadith'],
+  ['book', ['Islamic literature', 'ইসলামি সাহিত্য'], x => x.id === 'book'],
+  ['seerah', ['Seerah', 'সীরাহ'], x => x.id === 'seerah'],
+  ['zikr', ['Dhikr', 'যিকির'], x => x.cat === 'zikr'],
+  ['roza', ['Fasting', 'রোজা'], x => x.cat === 'roza'],
+  ['amal', ['Good deeds', 'আমল'], x => x.cat === 'amal'],
+  ['own', ['My own', 'নিজের'], x => x.cat === 'own'],
+];
 
 type Pane = 'today' | 'month' | 'plan' | 'self';
 // Set by the Home card when last month's result is tapped.
@@ -59,6 +71,41 @@ export default function Amal() {
     );
   });
 
+  const bookPick = (id: string, label: 'hadithBook' | 'seerahBook' | 'litBook', known: [string, string][], start: number) => {
+    const value = plan?.picks?.[id] ?? '';
+    const choose = (v: string) => savePlan(p => ({ ...p, picks: { ...p.picks, [id]: v }, targets: { ...p.targets, [id]: p.targets[id] || (v ? start : 0) } }));
+    // A saved name that is not among the suggestions is one the person typed.
+    const at = known.findIndex(k => k.includes(value));
+    const typing = typed[id] || (!!value && at < 0);
+    // Typing one's own comes first, so a long list never hides it.
+    const options = [{ id: 'other', name: t('otherName') }, ...known.map(([en, b], i) => ({ id: String(i), name: bn ? b : en })), ...(value || typing ? [{ id: 'none', name: t('clearChoice') }] : [])];
+    return (
+      <View style={{ gap: 6 }}>
+        <Select label={t(label)} value={typing ? 'other' : at >= 0 ? String(at) : ''} placeholder={t('chooseOne')} options={options} onChange={v => {
+          setTyped(x => ({ ...x, [id]: v === 'other' }));
+          if (v === 'other') { if (at >= 0) choose(''); }
+          else choose(v === 'none' ? '' : known[+v][bn ? 1 : 0]);
+        }} />
+        {typing && <TextInput {...field} accessibilityLabel={`${t(label)}: ${t('typeBook')}`} value={value} onChangeText={choose} placeholder={t('typeBook')} maxLength={60} />}
+      </View>
+    );
+  };
+  const target = (x: Item, i: number) => {
+    const value = plan?.targets[x.id] ?? 0;
+    const step = x.id === 'salah' || x.id === 'jamaat' ? 10 : x.cat === 'zikr' && !x.check ? 300 : x.step ? x.step * 6 : x.check ? 1 : 5;
+    const set = (v: number) => savePlan(p => ({ ...p, targets: { ...p.targets, [x.id]: Math.max(0, v) } }));
+    return (
+      <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderTopWidth: i ? 1 : 0, borderColor: c.line }}>
+      <T w={value ? 'bold' : 'med'} color={value ? c.text : c.muted} style={{ flex: 1 }}>{name(x)}</T>
+      <Step icon="minus" label={`${name(x)} −`} onPress={() => set(value - step)} />
+      <T w="black" color={value ? c.green : c.muted} style={{ width: 44, textAlign: 'center' }}>{num(value)}</T>
+      <Step icon="plus" label={`${name(x)} +`} onPress={() => set(value + step)} />
+      {!!plan?.own.some(o => o.id === x.id) && (
+        <Tap label={`${t('remove')} ${name(x)}`} onPress={() => savePlan(p => ({ ...p, own: p.own.filter(o => o.id !== x.id), targets: { ...p.targets, [x.id]: 0 } }))} style={{ width: 24, height: 34, alignItems: 'center', justifyContent: 'center' }}><Icon name="close" size={18} color={c.muted} /></Tap>
+      )}
+      </View>
+    );
+  };
   const row = (x: Item, i: number) => {
     const s = todayOf(data, x, plan!.targets[x.id], today);
     const set = (v: number) => update(d => write(d, today, x.id, Math.max(0, v)));
@@ -184,56 +231,34 @@ export default function Amal() {
             <T size={12} color={c.muted}>{t('planHow')}</T>
             {presets}
           </Card>
-          <Card style={{ gap: 10 }}>
-            <T w="black">{t('whatToRead')}</T>
-            <Select label={t('reciteSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('tr', +v)} />
-            <Select label={t('meaningSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('mn', +v)} />
-            {([['hadith', 'hadithBook', HADITH, 30], ['seerah', 'seerahBook', SEERAH, 60], ['book', 'litBook', LITERATURE, 60]] as const).map(([id, label, known, start]) => {
-              const value = plan?.picks?.[id] ?? '';
-              const choose = (v: string) => savePlan(p => ({ ...p, picks: { ...p.picks, [id]: v }, targets: { ...p.targets, [id]: p.targets[id] || (v ? start : 0) } }));
-              // A saved name that is not among the suggestions is one the person typed.
-              const at = known.findIndex(k => k.includes(value));
-              const typing = typed[id] || (!!value && at < 0);
-              // Typing one's own comes first, so a long list never hides it.
-              const options = [{ id: 'other', name: t('otherName') }, ...known.map(([en, b], i) => ({ id: String(i), name: bn ? b : en })), ...(value || typing ? [{ id: 'none', name: t('clearChoice') }] : [])];
-              return (
-                <View key={id} style={{ gap: 6 }}>
-                  <Select label={t(label)} value={typing ? 'other' : at >= 0 ? String(at) : ''} placeholder={t('chooseOne')} options={options} onChange={v => {
-                    setTyped(x => ({ ...x, [id]: v === 'other' }));
-                    if (v === 'other') { if (at >= 0) choose(''); }
-                    else choose(v === 'none' ? '' : known[+v][bn ? 1 : 0]);
-                  }} />
-                  {typing && <TextInput {...field} accessibilityLabel={`${t(label)}: ${t('typeBook')}`} value={value} onChangeText={choose} placeholder={t('typeBook')} maxLength={60} />}
-                </View>
-              );
-            })}
-          </Card>
-          {grouped(everything(plan), (x, i) => {
-            const value = plan?.targets[x.id] ?? 0;
-            const step = x.id === 'salah' || x.id === 'jamaat' ? 10 : x.cat === 'zikr' && !x.check ? 300 : x.step ? x.step * 6 : x.check ? 1 : 5;
-            const set = (v: number) => savePlan(p => ({ ...p, targets: { ...p.targets, [x.id]: Math.max(0, v) } }));
+          {PLAN.map(([id, title, has]) => {
+            const inside = everything(plan).filter(has);
+            const book = id === 'hadith' ? bookPick('hadith', 'hadithBook', HADITH, 30) : id === 'book' ? bookPick('book', 'litBook', LITERATURE, 60) : id === 'seerah' ? bookPick('seerah', 'seerahBook', SEERAH, 60) : null;
             return (
-              <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderTopWidth: i ? 1 : 0, borderColor: c.line }}>
-                <T w={value ? 'bold' : 'med'} color={value ? c.text : c.muted} style={{ flex: 1 }}>{name(x)}</T>
-                <Step icon="minus" label={`${name(x)} −`} onPress={() => set(value - step)} />
-                <T w="black" color={value ? c.green : c.muted} style={{ width: 44, textAlign: 'center' }}>{num(value)}</T>
-                <Step icon="plus" label={`${name(x)} +`} onPress={() => set(value + step)} />
-                {!!plan?.own.some(o => o.id === x.id) && (
-                  <Tap label={`${t('remove')} ${name(x)}`} onPress={() => savePlan(p => ({ ...p, own: p.own.filter(o => o.id !== x.id), targets: { ...p.targets, [x.id]: 0 } }))} style={{ width: 24, height: 34, alignItems: 'center', justifyContent: 'center' }}><Icon name="close" size={18} color={c.muted} /></Tap>
+              <Card key={id} style={{ gap: 0, paddingVertical: 10 }}>
+                <T size={13} w="black" color={c.goldText} style={{ paddingVertical: 4 }}>{title[bn ? 1 : 0]}</T>
+                {id === 'quran' && (
+                  <View style={{ gap: 8, paddingVertical: 4 }}>
+                    <Select label={t('reciteSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('tr', +v)} />
+                    <Select label={t('meaningSurah')} value="" placeholder="+" options={surahs} search={t('findWord')} anywhere onChange={v => addSurah('mn', +v)} />
+                  </View>
                 )}
-              </View>
+                {!!book && <View style={{ paddingVertical: 4 }}>{book}</View>}
+                {inside.map(target)}
+                {id === 'own' && (
+                  <View style={{ gap: 8, paddingVertical: 4 }}>
+                    <TextInput {...field} accessibilityLabel={t('addOwn')} value={own} onChangeText={setOwn} placeholder={t('addOwn')} maxLength={40} />
+                    <Chip label={t('saveName')} on onPress={() => {
+                      if (!own.trim()) return;
+                      const id = `own${Date.now()}`;
+                      savePlan(p => ({ targets: { ...p.targets, [id]: 10 }, own: [...p.own, { id, name: own.trim() }], picks: p.picks }));
+                      setOwn('');
+                    }} />
+                  </View>
+                )}
+              </Card>
             );
           })}
-          <Card style={{ gap: 8 }}>
-            <T w="black">{t('addOwn')}</T>
-            <TextInput {...field} accessibilityLabel={t('addOwn')} value={own} onChangeText={setOwn} placeholder={t('addOwn')} maxLength={40} />
-            <Chip label={t('saveName')} on onPress={() => {
-              if (!own.trim()) return;
-              const id = `own${Date.now()}`;
-              savePlan(p => ({ targets: { ...p.targets, [id]: 10 }, own: [...p.own, { id, name: own.trim() }] }));
-              setOwn('');
-            }} />
-          </Card>
         </>
       )}
 
