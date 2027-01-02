@@ -26,7 +26,7 @@ const pagesOf = ({ kind, num }: Lobby) => {
 };
 
 export default function HifzLobby({ view, setView }: { view: View_; setView: (v: View_) => void }) {
-  const { c, t, data, today, onBack } = useApp();
+  const { c, t, data, update, today, onBack, go } = useApp();
   const toTop = useContext(Top);
   const field = useField();
   const [mine, setMine] = useState<Mine>(null);
@@ -64,6 +64,14 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
 
   const here = !!lobby && mine?.kind === lobby.kind && mine.num === lobby.num;
   const act = (work: () => Promise<unknown>) => { setError(''); work().then(load).catch(fail); };
+  // What is sent is also kept on this phone, so it stays after the month ends.
+  const keep = (done: number) => {
+    const { kind, num: n } = lobby!, month = today.slice(0, 7);
+    update(d => {
+      const m = d.mushaf ?? { version: 'hifz' as const, marks: [] as string[] };
+      return { ...d, mushaf: { ...m, months: { ...m.months, [month]: { kind, num: n, done, total: total(lobby!) } }, ...(kind === 's' ? { surahs: { ...m.surahs, [n]: done } } : {}) } };
+    });
+  };
   const join = () => {
     if (!data.name.trim()) return setError(t('needName'));
     act(async () => { await signIn(data.name.trim()); await rpc('hifz_join', { p_kind: lobby!.kind, p_num: lobby!.num }); });
@@ -95,6 +103,7 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
         </>
       ) : <T size={12} color={c.muted}>{t('lobbyHow')}</T>}
       <Chip label={t('lobbyChoose')} on={!mine} onPress={() => setView('pick')} />
+      <Chip label={`${t('myHifz')} →`} onPress={() => go('worship', 'quran')} />
       {note}
     </Card>
   );
@@ -155,7 +164,7 @@ export default function HifzLobby({ view, setView }: { view: View_; setView: (v:
       {/* Kept while the list is shown, so the page and the recitation stay where they were. */}
       <View style={{ display: pane === 'read' ? 'flex' : 'none', gap: 12 }}>
         <LobbyPages key={`${lobby.kind}${lobby.num}`} lobby={lobby} pages={pagesOf(lobby)} num={num} surah={surah} />
-        {here && <MyProgress lobby={lobby} done={mine!.done} total={total(lobby)} pages={pagesOf(lobby)} num={num} send={done => act(() => rpc('hifz_progress', { p_done: done }))} />}
+        {here && <MyProgress lobby={lobby} done={mine!.done} total={total(lobby)} pages={pagesOf(lobby)} num={num} send={done => act(async () => { await rpc('hifz_progress', { p_done: done }); keep(done); })} />}
       </View>
       {pane === 'all' && (
         <>
@@ -201,9 +210,11 @@ function MyProgress({ lobby, done, total, pages, num, send }: { lobby: Lobby; do
   const { c, t, data } = useApp();
   const field = useField();
   const marked = pages.filter(p => data.mushaf?.memorised?.[p]).length;
-  const [text, setText] = useState(done ? String(done) : '');
+  // A surah already known from before starts filled in.
+  const start = done || (lobby.kind === 's' ? data.mushaf?.surahs?.[lobby.num] : 0);
+  const [text, setText] = useState(start ? String(start) : '');
   const [asking, setAsking] = useState(false);
-  useEffect(() => { setText(done ? String(done) : ''); setAsking(false); }, [done]);
+  useEffect(() => { setText(start ? String(start) : ''); setAsking(false); }, [done]);
   const typed = +text.replace(/[০-৯]/g, d => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '');
   const next = lobby.kind === 'p' ? marked : Math.min(total, typed);
   return (

@@ -5,7 +5,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { AYAHS, Group, PHRASES, PRAYERS, SURAHS } from '../data';
 import { toggle, useApp, Worship as W } from '../store';
 import { F } from '../theme';
-import Hifz from './Hifz';
+import HifzRecord from './HifzRecord';
 import LockCounter from './LockCounter';
 import VoiceCounter from './VoiceCounter';
 import { Bar, Card, Check, Chip, Icon, Select, T, Tap } from '../ui';
@@ -161,7 +161,7 @@ export function QuranRecord() {
         <View style={{ flexDirection: 'row', gap: 8 }}>{[-1, 1, 5].map(n => <View key={n} style={{ flex: 1 }}><Chip grow label={`${n > 0 ? '+' : ''}${n}`} onPress={() => pages(n)} /></View>)}</View>
       </Card>
       <DayNumber field="ayahs" title={t('ayahsToday')} note={t('ayahsNote')} />
-      <Hifz />
+      <HifzRecord />
     </View>
   );
 }
