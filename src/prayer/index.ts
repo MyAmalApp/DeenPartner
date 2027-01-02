@@ -83,7 +83,7 @@ export function moment(loc: Loc, p: PrayerPrefs, now: Date) {
   const to = day ? t.maghrib : now >= t.maghrib ? next.sunrise : t.sunrise;
   const along = (x: Date) => Math.min(1, Math.max(0, (x.getTime() - from.getTime()) / (to.getTime() - from.getTime())));
   return {
-    t, next, period: marks[i][0], ends: marks[i + 1]?.[1] ?? next.fajr, day, at: along(now),
+    t, next, period: marks[i][0], starts: marks[i][1], ends: marks[i + 1]?.[1] ?? next.fajr, day, at: along(now),
     dots: (day ? [t.dhuhr, t.asr] : [t.isha, now >= t.maghrib ? next.fajr : t.fajr]).map(along),
     // The last third of the night, for tahajjud.
     lastThird: new Date(next.fajr.getTime() - (next.fajr.getTime() - t.maghrib.getTime()) / 3),
