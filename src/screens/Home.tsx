@@ -2,6 +2,7 @@ import { Image, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alerts } from '../inbox';
 import Prayer from './Prayer';
+import { AmalCard } from './Amal';
 import { streak, toggle, total, useApp, Worship, Tab } from '../store';
 import { Bar, Card, Check, Icon, IconName, Section, T, Tap } from '../ui';
 
@@ -36,6 +37,7 @@ export default function Home() {
       </Prayer>
 
       <View style={{ paddingHorizontal: 16, gap: 12, marginTop: 12 }}>
+        <AmalCard />
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {([['fire', streak(data), t('streak')], ['check-all', `${done}/${items.length}`, t('intentionsDone')], ['counter', total(day), t('dhikr')]] as [IconName, string | number, string][]).map(([icon, v, label]) => (
             <Card key={label} style={{ flex: 1, padding: 14, gap: 4 }}>
